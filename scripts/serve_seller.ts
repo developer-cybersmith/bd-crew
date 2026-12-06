@@ -23,13 +23,14 @@ async function main(): Promise<void> {
 
   const app = buildSellerApp(config, async (job) => {
     log.info('paid job accepted', { jobId: job.jobId, icp: job.icp });
-    const manager = managerFromEnv();
+    const manager = await managerFromEnv();
     const report = await manager.runCohort({ icp: job.icp, limit: job.limit ?? 8 });
     return {
       cohortId: report.cohortId,
       qualified: report.qualified.length,
       contacts: report.contacts.length,
       drafts: report.drafts.length,
+      purchases: report.purchases,
     };
   });
 

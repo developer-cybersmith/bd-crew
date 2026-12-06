@@ -1,38 +1,48 @@
 /**
- * Altana session-key wallet client (the Manager's spending authority).
+ * The Manager's spending authority.
  *
- * A session key is a separate signing key whose authority is scoped ON-CHAIN by
- * Altana's Keystore: a per-token spend cap, a contract allowlist, and an expiry.
- * A session that passes its cap or calls something off the list reverts before
- * it executes; one transaction revokes it. Altana holds no keys.
+ * One port, two drivers:
+ *   - `OnchainSession` — the real thing. The session key signs; Altana's account
+ *     contract enforces the cap, the allowlist and the expiry on-chain, and the
+ *     SDK's own check refuses an over-cap x402 payment before it is signed.
+ *   - `LocalSession` — the offline rehearsal. Same interface, a local policy
+ *     mirror and no chain calls, so the whole flow can run with no wallet.
  *
- * This module is the agent side of that: it signs with the session key, and it
- * mirrors the policy locally so a disallowed spend fails fast and free, before
- * anything reaches the chain. The on-chain check is the real one; this one is
- * the cheap one that runs first.
- *
- * The on-chain grant/revoke calls are Altana's SDK surface (https://altana.network/).
- * They are marked below and injected, so this file has no hidden network calls.
+ * The local pre-check runs FIRST in both drivers. It is cheap and it is what the
+ * demo shows when the agent hits its limit: a refusal that costs no gas, before
+ * anything is signed. The on-chain check remains the authority.
  */
-import { encodeFunctionData, erc20Abi, type Hex } from 'viem';
-import { privateKeyToAccount, type PrivateKeyAccount } from 'viem/accounts';
+import { encodeFunctionData, erc20Abi, keccak256, toHex } from 'viem';
+import type { Address, Hex } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
 import { ConfigError, PolicyError } from '../../lib/errors.ts';
-import { list, number, optional, required } from '../../lib/env.ts';
-import { resolveNetwork, resolveToken, type Network, type TokenInfo } from '../../lib/network.ts';
-import { publicClient, appendAttribution } from '../../lib/wallet.ts';
+import { list, number, optional } from '../../lib/env.ts';
+import { Logger } from '../../lib/log.ts';
+import { resolveNetwork, resolveToken, toBaseUnits, type Network, type TokenInfo } from '../../lib/network.ts';
+import {
+  loadLiveSession,
+  revokeManagerSession,
+  ownerSigner,
+  altanaClient,
+  type Client,
+  type LiveSession,
+} from './client.ts';
+
+export type SessionMode = 'onchain' | 'local';
 
 export interface SessionPolicy {
   token: TokenInfo;
   /** Total spend allowed under this session, in USD. */
   spendCapUsd: number;
   /** Contracts the session key may call. Anything else is refused. */
-  allowlist: `0x${string}`[];
+  allowlist: Address[];
   /** The session dies at this instant. */
   expiresAt: Date;
 }
 
 export interface SessionStatus {
-  address: `0x${string}`;
+  /** The wallet the session can act on. */
+  address: Address;
   token: string;
   spendCapUsd: number;
   spentUsd: number;
@@ -40,24 +50,61 @@ export interface SessionStatus {
   expiresAt: string;
   expired: boolean;
   allowlist: string[];
+  mode: SessionMode;
 }
 
-/** Local policy mirror. Every method here is a pure pre-check; nothing spends. */
-export class AltanaSession {
-  private spentUsd = 0;
+export interface SpendResult {
+  txHash?: string;
+}
 
-  constructor(
-    readonly policy: SessionPolicy,
-    private readonly account: PrivateKeyAccount,
-    private readonly net: Network,
-  ) {}
+/** A paid x402 response, reduced to what the crew records. */
+export interface PaidResponse {
+  status: number;
+  body: string;
+  contentType: string | null;
+  /** The settlement transaction, when the response carried one. */
+  txHash?: string;
+}
 
-  get address(): `0x${string}` {
-    return this.account.address;
+/** The port the rest of the crew spends through. */
+export interface AltanaSpend {
+  readonly mode: SessionMode;
+  readonly address: Address;
+  /** True when the limits are enforced on-chain by Altana, not only by this process. */
+  readonly onchain: boolean;
+  status(): SessionStatus;
+  /** Refuse a spend that breaks the cap, the allowlist or the expiry. Spends nothing. */
+  check(to: Address, amountUsd: number): void;
+  /** One on-chain stablecoin transfer under the session. */
+  transfer(to: Address, amountUsd: number): Promise<SpendResult>;
+  /** One x402 purchase paid from the session. */
+  payX402(url: string, init?: RequestInit): Promise<PaidResponse>;
+  /** Revoke the session in one transaction. Owner-side; needs ALTANA_ADMIN_KEY. */
+  killSwitch(): Promise<SpendResult>;
+}
+
+function decodeBase64Json(value: string | null): unknown {
+  if (!value) return undefined;
+  try {
+    return JSON.parse(Buffer.from(value, 'base64').toString('utf8'));
+  } catch {
+    return undefined;
+  }
+}
+
+/** Shared policy checks. Both drivers use these so they refuse identically. */
+abstract class ScopedSession implements AltanaSpend {
+  protected spentUsd = 0;
+  abstract readonly mode: SessionMode;
+  abstract readonly address: Address;
+
+  get onchain(): boolean {
+    return this.mode === 'onchain';
   }
 
-  /** Refuse a spend that breaks the cap, the allowlist or the expiry. */
-  check(to: `0x${string}`, amountUsd: number): void {
+  protected abstract readonly policy: SessionPolicy;
+
+  check(to: Address, amountUsd: number): void {
     if (Date.now() >= this.policy.expiresAt.getTime()) {
       throw new PolicyError(`session expired at ${this.policy.expiresAt.toISOString()}`);
     }
@@ -78,7 +125,7 @@ export class AltanaSession {
 
   status(): SessionStatus {
     return {
-      address: this.account.address,
+      address: this.address,
       token: this.policy.token.symbol,
       spendCapUsd: this.policy.spendCapUsd,
       spentUsd: this.spentUsd,
@@ -86,91 +133,202 @@ export class AltanaSession {
       expiresAt: this.policy.expiresAt.toISOString(),
       expired: Date.now() >= this.policy.expiresAt.getTime(),
       allowlist: this.policy.allowlist,
+      mode: this.mode,
     };
   }
 
-  /**
-   * Send one ERC-20 transfer under the session key, after the policy check.
-   *
-   * The transfer calldata carries the ERC-8021 attribution tag: session spends
-   * are non-x402 spends, and the brief requires every such tx to be tagged. The
-   * suffix rides after the ABI arguments, which ERC-20 ignores.
-   */
-  async transfer(to: `0x${string}`, amountUsd: number): Promise<Hex> {
+  protected baseUnits(amountUsd: number): bigint {
+    return BigInt(toBaseUnits(String(amountUsd), this.policy.token));
+  }
+
+  abstract transfer(to: Address, amountUsd: number): Promise<SpendResult>;
+  abstract payX402(url: string, init?: RequestInit): Promise<PaidResponse>;
+  abstract killSwitch(): Promise<SpendResult>;
+}
+
+/**
+ * The real driver. The session key signs through the Altana relay; the account
+ * contract is what enforces the grant.
+ */
+export class OnchainSession extends ScopedSession {
+  readonly mode: SessionMode = 'onchain';
+
+  constructor(
+    private readonly client: Client,
+    private readonly net: Network,
+    private readonly live: LiveSession,
+    protected readonly policy: SessionPolicy,
+  ) {
+    super();
+  }
+
+  get address(): Address {
+    return this.live.wallet;
+  }
+
+  /** One ERC-20 transfer, inside the granted call allowlist and spend cap. */
+  async transfer(to: Address, amountUsd: number): Promise<SpendResult> {
     this.check(to, amountUsd);
-    const base = this.toBaseUnits(amountUsd);
-    const body = encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [to, base] });
-    const data = appendAttribution(body);
-    const { createWalletClient, http } = await import('viem');
-    const { viemChain } = await import('../../lib/network.ts');
-    const wallet = createWalletClient({ account: this.account, chain: viemChain(this.net), transport: http(this.net.rpcUrl) });
-    const hash = await wallet.sendTransaction({
-      account: this.account,
-      chain: viemChain(this.net),
-      to: this.policy.token.address,
-      data,
-    });
-    this.spentUsd += amountUsd;
-    return hash;
-  }
-
-  /** Whether an ERC-20 call target is reachable at all under this session. */
-  canCall(to: `0x${string}`): boolean {
-    return this.policy.allowlist.some((a) => a.toLowerCase() === to.toLowerCase());
-  }
-
-  private toBaseUnits(amountUsd: number): bigint {
-    const scaled = BigInt(Math.round(amountUsd * 10 ** this.policy.token.decimals));
-    return scaled;
-  }
-
-  /** Best-effort read of the session wallet's token balance. */
-  async balance(): Promise<bigint> {
-    return publicClient(this.net).readContract({
-      address: this.policy.token.address,
+    const data = encodeFunctionData({
       abi: erc20Abi,
-      functionName: 'balanceOf',
-      args: [this.account.address],
-    }) as Promise<bigint>;
+      functionName: 'transfer',
+      args: [to, this.baseUnits(amountUsd)],
+    });
+    const result = await this.client.execute({
+      session: this.live.session,
+      chainId: this.net.chainId,
+      calls: { to: this.policy.token.address, data },
+    });
+    if (result.status === 'FAILED') {
+      throw new PolicyError('the session\'s transfer was rejected (relay status FAILED)');
+    }
+    this.spentUsd += amountUsd;
+    return result.transactionHash ? { txHash: result.transactionHash } : {};
+  }
+
+  /**
+   * Pay an x402 endpoint from the session. The SDK signs the authorization with
+   * the session key and refuses before signing when the payment breaks the
+   * session's spend cap (`checkSpendCap`) or is missing one of the two approvals
+   * the account needs (`checkApprovals`).
+   */
+  async payX402(url: string, init?: RequestInit): Promise<PaidResponse> {
+    const response = await this.client.fetchWithX402({
+      session: this.live.session,
+      url,
+      ...(init ? { init } : {}),
+      checkApprovals: true,
+      checkSpendCap: true,
+    });
+    const settlement = decodeBase64Json(response.headers.get('x-payment-response')) as
+      | { transaction?: string; txHash?: string; amount?: string }
+      | undefined;
+    const txHash = settlement?.transaction ?? settlement?.txHash;
+    return {
+      status: response.status,
+      body: (await response.text()).slice(0, 8000),
+      contentType: response.headers.get('content-type'),
+      ...(txHash ? { txHash } : {}),
+    };
+  }
+
+  /** The one-transaction kill. Needs the wallet owner key, not the session key. */
+  async killSwitch(): Promise<SpendResult> {
+    const result = await revokeManagerSession(this.client, { address: this.address }, await ownerSigner(), this.live.session);
+    if (result.status !== 'revoked') {
+      throw new PolicyError(
+        `revocation reported ${result.status}: ${result.legs
+          .filter((leg) => leg.status === 'FAILED')
+          .map((leg) => `${leg.chainId}/${leg.kind} ${leg.reason ?? ''}`.trim())
+          .join('; ') || 'no failed leg named'}`,
+      );
+    }
+    return result.transactionHash ? { txHash: result.transactionHash } : {};
   }
 }
 
 /**
- * Revocation hook. The one-transaction revoke is an Altana SDK call made by the
- * wallet owner. Inject it when the SDK is wired; until then it is explicit.
+ * The offline driver: a local mirror of the grant. Every method is a pure
+ * pre-check or a labelled stand-in; nothing is signed and nothing is sent.
  */
-export type RevokeSession = (sessionAddress: `0x${string}`) => Promise<Hex>;
+export class LocalSession extends ScopedSession {
+  readonly mode: SessionMode = 'local';
+
+  constructor(
+    protected readonly policy: SessionPolicy,
+    private readonly account: ReturnType<typeof privateKeyToAccount>,
+  ) {
+    super();
+  }
+
+  get address(): Address {
+    return this.account.address;
+  }
+
+  async transfer(to: Address, amountUsd: number): Promise<SpendResult> {
+    this.check(to, amountUsd);
+    this.spentUsd += amountUsd;
+    return {};
+  }
+
+  async payX402(): Promise<PaidResponse> {
+    throw new PolicyError(
+      'the offline session cannot pay over x402 — run with no session to use the plain x402 buyer, ' +
+        'or grant a real Altana session (scripts/10_altana_setup.ts) and set ALTANA_SESSION_KEY',
+    );
+  }
+
+  async killSwitch(): Promise<SpendResult> {
+    throw new PolicyError('the offline session has no on-chain grant to revoke');
+  }
+}
 
 /**
- * Build the session from env. The allowlist must contain the token contract and
- * the x402 facilitator path's targets; the cap and expiry are Ravi's grant.
+ * The rehearsal key. It has no on-chain authority: it exists only so the offline
+ * run has a stable address to print. Derived from a fixed string, so a rehearsal
+ * cohort is reproducible, and never funding anything.
  */
-export function altanaFromEnv(net: Network = resolveNetwork()): AltanaSession {
-  const key = required('ALTANA_SESSION_KEY', 'the session private key Altana issued for the Manager');
-  const privateKey = (key.startsWith('0x') ? key : `0x${key}`) as Hex;
+const REHEARSAL_SESSION_KEY = keccak256(toHex('bd-crew/offline-rehearsal/session-key/v1'));
+const log = new Logger('altana');
+
+/** Build the local (offline) session from env. Runs with zero config for a rehearsal. */
+export function localSessionFromEnv(net: Network = resolveNetwork()): LocalSession {
+  const declaredKey = optional('ALTANA_SESSION_KEY');
+  const privateKey = (declaredKey ? (declaredKey.startsWith('0x') ? declaredKey : `0x${declaredKey}`) : REHEARSAL_SESSION_KEY) as Hex;
   if (!/^0x[0-9a-fA-F]{64}$/.test(privateKey)) throw new ConfigError('ALTANA_SESSION_KEY is not 32 bytes of hex');
   const account = privateKeyToAccount(privateKey);
+  if (!declaredKey) {
+    log.warn('no ALTANA_SESSION_KEY: using the offline rehearsal session (no on-chain authority)', {
+      address: account.address,
+    });
+  }
 
-  const declaredAddress = optional('ALTANA_WALLET_ADDRESS');
-  if (declaredAddress && declaredAddress.toLowerCase() !== account.address.toLowerCase()) {
+  const declared = optional('ALTANA_WALLET_ADDRESS');
+  if (declared && declared.toLowerCase() !== account.address.toLowerCase()) {
     throw new ConfigError(
-      `ALTANA_WALLET_ADDRESS (${declaredAddress}) does not match the session key's address (${account.address})`,
+      `ALTANA_WALLET_ADDRESS (${declared}) does not match the session key's address (${account.address})`,
     );
   }
 
   const token = resolveToken(optional('ALTANA_TOKEN') ?? 'USDC', net);
-  const allowlist = list('ALTANA_ALLOWLIST', [token.address]) as `0x${string}`[];
-  if (!allowlist.some((a) => a.toLowerCase() === token.address.toLowerCase())) {
-    allowlist.push(token.address);
-  }
+  const allowlist = list('ALTANA_ALLOWLIST', [token.address]) as Address[];
+  if (!allowlist.some((a) => a.toLowerCase() === token.address.toLowerCase())) allowlist.push(token.address);
 
-  const expiresRaw = optional('ALTANA_EXPIRES_AT');
-  const expiresAt = expiresRaw ? new Date(expiresRaw) : new Date(Date.now() + 48 * 3600_000);
-  if (Number.isNaN(expiresAt.getTime())) throw new ConfigError('ALTANA_EXPIRES_AT is not a valid date');
-
-  return new AltanaSession(
-    { token, spendCapUsd: number('ALTANA_SPEND_CAP_USD', 25), allowlist, expiresAt },
+  return new LocalSession(
+    { token, spendCapUsd: number('ALTANA_SPEND_CAP_USD', 25), allowlist, expiresAt: resolveExpiry() },
     account,
-    net,
   );
+}
+
+function resolveExpiry(): Date {
+  const raw = optional('ALTANA_EXPIRES_AT');
+  const expiresAt = raw ? new Date(raw) : new Date(Date.now() + 48 * 3600_000);
+  if (Number.isNaN(expiresAt.getTime())) throw new ConfigError('ALTANA_EXPIRES_AT is not a valid date');
+  return expiresAt;
+}
+
+/**
+ * The spending session, preferring the real one.
+ *
+ * A granted session on disk (`scripts/10_altana_setup.ts` writes it) plus
+ * `ALTANA_SESSION_KEY` in the environment selects the on-chain driver; anything
+ * else falls back to the offline mirror so the flow still runs end to end.
+ */
+export async function altanaFromEnv(net: Network = resolveNetwork()): Promise<AltanaSpend> {
+  const live = optional('ALTANA_SESSION_KEY') ? await loadLiveSession() : null;
+  if (live) {
+    const client = await altanaClient(net);
+    const spend = live.session.permissions.spend?.[0];
+    const token = spend?.token ? resolveToken(spend.token, net) : resolveToken(optional('ALTANA_TOKEN') ?? 'USDC', net);
+    const calls = (live.session.permissions.calls ?? [])
+      .map((c) => ('to' in c ? c.to : undefined))
+      .filter((to): to is Address => Boolean(to));
+    return new OnchainSession(client, net, live, {
+      token,
+      spendCapUsd: spend ? Number(spend.limit) / 10 ** token.decimals : 0,
+      allowlist: calls.length ? calls : [token.address],
+      expiresAt: new Date(live.session.expiry * 1000),
+    });
+  }
+  return localSessionFromEnv(net);
 }

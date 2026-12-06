@@ -8,7 +8,9 @@ import { scoreCompany, WEIGHTS, PASS_THRESHOLD } from '../src/agents/enrichment/
 import { Budget } from '../src/lib/budget.ts';
 import { PolicyError } from '../src/lib/errors.ts';
 import { toBaseUnits, NETWORKS, TOKENS, resolveToken } from '../src/lib/network.ts';
-import { AltanaSession } from '../src/integrations/altana/session.ts';
+import { LocalSession } from '../src/integrations/altana/session.ts';
+import { guard, extractPriceUsd } from '../src/integrations/x402/buyer.ts';
+import { MockAgentVault } from '../src/integrations/agentvault/client.ts';
 import { privateKeyToAccount } from 'viem/accounts';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -70,7 +72,7 @@ test('budget refuses and then allows a spend', () => {
 test('session policy enforces allowlist, cap and expiry', () => {
   const account = privateKeyToAccount(`0x${'11'.repeat(32)}` as `0x${string}`);
   const usdc = TOKENS.mainnet.USDC!;
-  const session = new AltanaSession(
+  const session = new LocalSession(
     {
       token: usdc,
       spendCapUsd: 5,
@@ -78,23 +80,49 @@ test('session policy enforces allowlist, cap and expiry', () => {
       expiresAt: new Date(Date.now() + 3600_000),
     },
     account,
-    NETWORKS.mainnet,
   );
   assert.doesNotThrow(() => session.check(usdc.address, 5));
   assert.throws(() => session.check(usdc.address, 6), PolicyError);
   assert.throws(() => session.check('0x000000000000000000000000000000000000dEaD', 1), PolicyError);
   assert.equal(session.remainingUsd, 5);
-  assert.equal(session.canCall(usdc.address), true);
+  assert.equal(session.status().allowlist.includes(usdc.address), true);
 });
 
 test('an expired session refuses everything', () => {
   const account = privateKeyToAccount(`0x${'22'.repeat(32)}` as `0x${string}`);
   const usdc = TOKENS.mainnet.USDC!;
-  const session = new AltanaSession(
+  const session = new LocalSession(
     { token: usdc, spendCapUsd: 5, allowlist: [usdc.address], expiresAt: new Date(Date.now() - 1000) },
     account,
-    NETWORKS.mainnet,
   );
   assert.throws(() => session.check(usdc.address, 1), PolicyError);
   assert.equal(session.status().expired, true);
+  assert.equal(session.mode, 'local');
+});
+
+test('the x402 buyer refuses a price above the per-payment cap', () => {
+  assert.doesNotThrow(() => guard(0.25, '0.5'));
+  assert.throws(() => guard(0.75, '0.5'), PolicyError);
+});
+
+test('the 402 challenge price is read in dollars', () => {
+  const payload = { accepts: [{ maxAmountRequired: '250000', asset: '0xcebA9300f2b948710d2653dD7B07f33A8B32118C' }] };
+  assert.equal(extractPriceUsd(payload), 0.25);
+  assert.equal(extractPriceUsd({}), undefined);
+});
+
+test('the offline Agent Vault driver performs no browser action and no payment', async () => {
+  const vault = new MockAgentVault();
+  assert.equal(await vault.agentWallet(), 'av_wallet_mock');
+  const logins = await vault.listLogins();
+  assert.equal(logins[0]?.label, 'proxycurl');
+
+  const session = await vault.vaultedLogin({ siteUrl: 'https://nubela.co/proxycurl/dashboard', loginId: 'proxycurl' });
+  assert.equal(session.label, 'proxycurl');
+  assert.equal((await session.observe()).mock, true);
+  await session.close();
+
+  const receipt = await vault.pay({ url: 'https://gateway.usebuy.ai/v1/example', maxAmountUsd: '0.05' });
+  assert.equal(receipt.outcome, 'paid');
+  assert.equal(receipt.txHash, undefined);
 });

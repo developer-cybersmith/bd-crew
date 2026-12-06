@@ -19,3 +19,7 @@ err.log
 # generated evidence ledger (real hashes only; the README table is the deliverable)
 evidence/rows.jsonl
 evidence/README.table.md
+
+# local harness skill (installed by the event CLI, not part of the product)
+.agents/
+.claude/

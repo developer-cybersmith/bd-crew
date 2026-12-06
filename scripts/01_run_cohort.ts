@@ -5,13 +5,17 @@
  *   npm run cohort
  *   npm run cohort -- --icp "..." --limit 8 --inference
  *
- * Stages: load ICP + candidates -> enrichment scores (may pay over x402) ->
- * vaulted-card purchase -> contacts via vaulted login -> messenger drafts into
- * the review queue. Nothing is sent: drafts wait for a human.
+ * Stages: load ICP + candidates -> enrichment scores (may pay over x402 from the
+ * Altana session) -> Agent Vault wallet payment for contact data -> vaulted login
+ * -> contacts -> messenger drafts into the review queue. Nothing is sent: drafts
+ * wait for a human.
+ *
+ * With `ALTANA_SESSION_KEY` set and a granted session on disk, every spend runs
+ * under the on-chain session key. Without it, the run uses the offline mirror.
  */
 import { loadEnv, number, optional } from '../src/lib/env.ts';
 import { Logger } from '../src/lib/log.ts';
-import { loadCandidates, managerFromEnv, type RunCohortOptions } from '../src/agents/manager/orchestrator.ts';
+import { managerFromEnv, type RunCohortOptions } from '../src/agents/manager/orchestrator.ts';
 
 const log = new Logger('cohort');
 
@@ -29,7 +33,7 @@ async function main(): Promise<void> {
     useInference: process.argv.includes('--inference'),
   };
 
-  const manager = managerFromEnv();
+  const manager = await managerFromEnv();
   const report = await manager.runCohort(options);
 
   process.stdout.write(
@@ -42,6 +46,7 @@ async function main(): Promise<void> {
         contacts: report.contacts.length,
         drafts: report.drafts.length,
         purchases: report.purchases,
+        budgetRemainingUsd: report.budgetRemainingUsd,
       },
       null,
       2,

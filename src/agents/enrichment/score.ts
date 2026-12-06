@@ -8,7 +8,7 @@
  */
 import { ExternalError } from '../../lib/errors.ts';
 import { resolveNetwork } from '../../lib/network.ts';
-import { buy } from '../../integrations/x402/buyer.ts';
+import { buy, type X402SessionPayer } from '../../integrations/x402/buyer.ts';
 
 export interface CandidateSignals {
   /** Digital-first card product (a card API / modern issuing stack). */
@@ -39,7 +39,7 @@ export interface ScoredCompany {
   reasons: string[];
   evidence: string[];
   /** Present only when inference was bought over x402. */
-  inference?: { note: string; txHash?: string };
+  inference?: { note: string; txHash?: string; payer?: string };
 }
 
 /** Signal weights. They sum to 100. */
@@ -100,6 +100,8 @@ export interface ScoreOptions {
   useInference?: boolean;
   endpoint?: string;
   maxAmountUsd?: string;
+  /** Pay from this Altana session rather than a plain key. */
+  session?: X402SessionPayer;
 }
 
 /**
@@ -121,8 +123,16 @@ export async function scoreCandidate(candidate: Candidate, options: ScoreOptions
       method: 'POST',
       body: JSON.stringify({ prompt, max_tokens: 200 }),
       maxAmountUsd: options.maxAmountUsd ?? process.env.X402_MAX_AMOUNT_PER_PAYMENT ?? '0.50',
+      ...(options.session ? { session: options.session } : {}),
     });
-    return { ...scored, inference: { note: result.body.slice(0, 500), ...(result.txHash ? { txHash: result.txHash } : {}) } };
+    return {
+      ...scored,
+      inference: {
+        note: result.body.slice(0, 500),
+        ...(result.txHash ? { txHash: result.txHash } : {}),
+        ...(options.session ? { payer: options.session.address } : {}),
+      },
+    };
   } catch (err) {
     // Inference is an annotation, never the gate: a failed paid call must not
     // change the deterministic verdict.

@@ -17,9 +17,11 @@ import type { Network } from '../../lib/network.ts';
 import { accountFromEnv, accountFromPrivateKey } from '../../lib/wallet.ts';
 
 /**
- * The wallet that signs x402 payments. `X402_PAYER_PRIVATE_KEY` wins when set,
- * so the spend can run under the Altana session key rather than the agent key.
- * When Altana's SDK exposes a session signer, plug it in here.
+ * The wallet that signs x402 payments with a plain key.
+ *
+ * Preferred order: an Altana session (see `BuyOptions.session`) signs instead —
+ * that is the wallet the Altana track wants paying. `X402_PAYER_PRIVATE_KEY` is
+ * the fallback for a plain EOA payer; otherwise the agent key is used.
  */
 function payerAccount() {
   const dedicated = optional('X402_PAYER_PRIVATE_KEY');
@@ -29,6 +31,24 @@ function payerAccount() {
 const PAYMENT_REQUIRED = 'payment-required';
 const PAYMENT_RESPONSE = 'x-payment-response';
 
+/**
+ * A payer that is not a plain key. An Altana session implements this: the SDK
+ * signs the authorization with the session key and the account contract enforces
+ * the session's cap and approvals.
+ */
+export interface X402SessionPayer {
+  /** True when this payer enforces its limits on-chain (an Altana session). */
+  readonly onchain: boolean;
+  /** The wallet the payment comes from, for the evidence row. */
+  readonly address: string;
+  payX402(url: string, init?: RequestInit): Promise<{
+    status: number;
+    body: string;
+    contentType: string | null;
+    txHash?: string;
+  }>;
+}
+
 export interface BuyOptions {
   url: string;
   method?: string;
@@ -36,6 +56,8 @@ export interface BuyOptions {
   /** Hard per-payment cap in USD, e.g. "0.50". Defaults to X402_MAX_AMOUNT_PER_PAYMENT. */
   maxAmountUsd?: string;
   headers?: Record<string, string>;
+  /** Pay from this session instead of a plain key (the Altana path). */
+  session?: X402SessionPayer;
 }
 
 export interface Quote {
@@ -54,6 +76,8 @@ export interface BuyResult {
   body: string;
   /** Settlement tx hash, read from the x-payment-response header. */
   txHash?: string;
+  /** The price the server quoted, when it quoted one, so the caller can record the spend. */
+  amountUsd?: number;
 }
 
 function decodeBase64Json(value: string | null): unknown {
@@ -136,15 +160,38 @@ export async function pay(net: Network, options: BuyOptions): Promise<BuyResult>
 /**
  * One paid call with the cap enforced twice: by `guard` on the quoted price when
  * `enforceQuote` is set, and by the SDK's own spend control before it signs.
+ *
+ * When `options.session` is a live Altana session, the session pays instead and
+ * the on-chain cap plus the SDK's approval/spend checks are the enforcement.
  */
 export async function buy(net: Network, options: BuyOptions): Promise<BuyResult> {
   const cap = options.maxAmountUsd ?? process.env.X402_MAX_AMOUNT_PER_PAYMENT ?? '0.50';
+
+  // Quote first: the price is what both the cap guard and the budget record need,
+  // and a 402 costs nothing.
   const challenge = await quote(net, options);
-  if (challenge.required) {
-    const amount = extractPriceUsd(challenge.requirements);
-    if (amount !== undefined) guard(amount, cap);
+  const amount = challenge.required ? extractPriceUsd(challenge.requirements) : undefined;
+  if (amount !== undefined) guard(amount, cap);
+
+  if (options.session?.onchain) {
+    const paid = await options.session.payX402(options.url, {
+      method: options.method ?? 'GET',
+      ...(options.body ? { body: options.body } : {}),
+      ...(options.headers ? { headers: options.headers } : {}),
+    });
+    return {
+      url: options.url,
+      status: paid.status,
+      paid: Boolean(paid.txHash) || paid.status !== 402,
+      contentType: paid.contentType,
+      body: paid.body,
+      ...(paid.txHash ? { txHash: paid.txHash } : {}),
+      ...(amount !== undefined ? { amountUsd: amount } : {}),
+    };
   }
-  return pay(net, { ...options, maxAmountUsd: cap });
+
+  const result = await pay(net, { ...options, maxAmountUsd: cap });
+  return { ...result, ...(amount !== undefined ? { amountUsd: amount } : {}) };
 }
 
 /** Pull a USD price out of a decoded payment-required payload, if it is there. */

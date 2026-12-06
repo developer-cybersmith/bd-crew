@@ -15,6 +15,7 @@ export type EvidenceKind =
   | 'x402-settlement-received'
   | 'agentvault-checkout'
   | 'agentvault-login'
+  | 'altana-session-grant'
   | 'altana-session-spend'
   | 'altana-revocation'
   | 'artifact'

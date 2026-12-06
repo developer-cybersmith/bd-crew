@@ -1,0 +1,262 @@
+/**
+ * Altana SDK wiring (https://docs.altana.network/sdk).
+ *
+ * Altana gives the crew a non-custodial smart account, and gives the Manager a
+ * scoped session key: the wallet's owner authorizes a *separate* key to act on
+ * the wallet within on-chain-enforced permissions — a per-token spend cap, a
+ * call allowlist and an expiry. One transaction revokes it.
+ *
+ * This file is the OWNER side plus the loader:
+ *   - `createOrLoadWallet`     create the smart account once, then reuse it
+ *   - `grantManagerSession`    authorize the spending session (cap/allowlist/expiry)
+ *   - `approveForX402`         the two approvals a session needs to pay over x402
+ *   - `revokeManagerSession`   the one-transaction kill
+ *   - `loadLiveSession`        what the agent process needs to start spending
+ *
+ * Every transaction this client sends carries the ERC-8021 attribution tag: the
+ * SDK appends the client's `appCode` (here the entry's `celo_...` code) to every
+ * transaction, `altana` first. On-chain Altana spend is therefore tagged even
+ * though the crew never builds those transactions by hand.
+ */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import type { Address, Hex } from 'viem';
+import { ConfigError, ExternalError } from '../../lib/errors.ts';
+import { optional } from '../../lib/env.ts';
+import { toBaseUnits, type Network, type TokenInfo } from '../../lib/network.ts';
+
+// The SDK is a real dependency; the values are imported lazily so an offline
+// rehearsal never loads the wallet stack.
+type Sdk = typeof import('@altananetwork/sdk');
+let cachedSdk: Sdk | null = null;
+async function sdk(): Promise<Sdk> {
+  if (!cachedSdk) cachedSdk = await import('@altananetwork/sdk');
+  return cachedSdk;
+}
+
+export type Client = Awaited<ReturnType<Sdk['createClient']>>;
+export type Session = import('@altananetwork/sdk').Session;
+export type Signer = import('@altananetwork/sdk').Signer;
+export type GrantResult = import('@altananetwork/sdk').GrantSessionResult;
+export type RevokeResult = import('@altananetwork/sdk').ClientRevokeSessionResult;
+type SerializedSession = import('@altananetwork/sdk').SerializedSession;
+
+// ── Files (all under .state/, which is git-ignored) ───────────────────────────
+const STATE_DIR = '.state';
+function statePath(name: string): string {
+  return resolve(process.cwd(), STATE_DIR, name);
+}
+const WALLET_FILE = 'altana-wallet.json';
+const SESSION_FILE = 'altana-session.json';
+
+export interface StoredWallet {
+  address: Address;
+  createdAt: string;
+}
+
+function writeJson(path: string, value: unknown): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
+}
+
+function readJson<T>(path: string): T | null {
+  if (!existsSync(path)) return null;
+  return JSON.parse(readFileSync(path, 'utf8')) as T;
+}
+
+// ── Client ────────────────────────────────────────────────────────────────────
+/**
+ * Build the Altana client for one chain. `appCode` is the entry's ERC-8021 code
+ * (Altana documents a program-issued `celo_...` code going next to your own, and
+ * `altana` is always the first code in the tag).
+ */
+export async function altanaClient(net: Network): Promise<Client> {
+  const { createClient, CELO, CELO_SEPOLIA } = await sdk();
+  const code = optional('CELO_ATTRIBUTION_TAG');
+  if (code && !/^[a-z0-9_]{1,32}$/.test(code)) {
+    throw new ConfigError('CELO_ATTRIBUTION_TAG must match [a-z0-9_]{1,32} to be usable as an Altana appCode');
+  }
+  return createClient({
+    chains: [net.isMainnet ? CELO : CELO_SEPOLIA],
+    ...(code ? { appCode: [code] } : {}),
+    // The crew registers its own ERC-8004 identities; the SDK must not add a fifth.
+    agentIdentity: false,
+  });
+}
+
+/** The wallet owner's signer. Owner-side only: granting, approvals and revoking. */
+export async function ownerSigner(): Promise<Signer> {
+  const { signerFromPrivateKey } = await sdk();
+  const raw = optional('ALTANA_ADMIN_KEY') ?? optional('AGENT_PRIVATE_KEY');
+  if (!raw) {
+    throw new ConfigError('set ALTANA_ADMIN_KEY (the wallet owner key) to create, grant or revoke');
+  }
+  const key = (raw.startsWith('0x') ? raw : `0x${raw}`) as Hex;
+  if (!/^0x[0-9a-fA-F]{64}$/.test(key)) throw new ConfigError('ALTANA_ADMIN_KEY is not 32 bytes of hex');
+  return signerFromPrivateKey(key);
+}
+
+/** The session signer. Agent-side only: whoever holds it can spend within the grant. */
+export async function sessionSigner(): Promise<Signer> {
+  const { signerFromPrivateKey } = await sdk();
+  const raw = optional('ALTANA_SESSION_KEY');
+  if (!raw) throw new ConfigError('set ALTANA_SESSION_KEY to the key that was granted the session');
+  const key = (raw.startsWith('0x') ? raw : `0x${raw}`) as Hex;
+  if (!/^0x[0-9a-fA-F]{64}$/.test(key)) throw new ConfigError('ALTANA_SESSION_KEY is not 32 bytes of hex');
+  return signerFromPrivateKey(key);
+}
+
+/**
+ * Create the Manager's smart account once, or reuse the address already on disk.
+ * A wallet is an address, not a key: the owner signer stays in the environment.
+ */
+export async function createOrLoadWallet(client: Client): Promise<{ address: Address; created: boolean }> {
+  const path = statePath(WALLET_FILE);
+  const stored = readJson<StoredWallet>(path);
+  if (stored) return { address: stored.address, created: false };
+
+  const wallet = await client.createWallet({ signer: await ownerSigner() });
+  writeJson(path, { address: wallet.address, createdAt: new Date().toISOString() } satisfies StoredWallet);
+  return { address: wallet.address, created: true };
+}
+
+export function storedWalletAddress(): Address | null {
+  return readJson<StoredWallet>(statePath(WALLET_FILE))?.address ?? null;
+}
+
+// ── Owner side ────────────────────────────────────────────────────────────────
+export interface GrantParams {
+  token: TokenInfo;
+  /** Total spend allowed under the session, in whole tokens. */
+  spendCapUsd: number;
+  /** Cap period. The session's expiry bounds the total across periods. */
+  period: 'minute' | 'hour' | 'day' | 'week' | 'month' | 'year';
+  /** Contracts the session key may call. Anything else reverts on-chain. */
+  allowlist: Address[];
+  expiresAt: Date;
+}
+
+/** Authorize the spending session. Returns the live Session (or a failed grant). */
+export async function grantManagerSession(
+  client: Client,
+  net: Network,
+  wallet: { address: Address },
+  adminSigner: Signer,
+  sessionKeySigner: Signer,
+  params: GrantParams,
+): Promise<GrantResult> {
+  const expiry = Math.floor(params.expiresAt.getTime() / 1000);
+  return client.grantSession({
+    wallet,
+    signer: adminSigner,
+    chainId: net.chainId,
+    // Provide our own session key so it matches ALTANA_SESSION_KEY in the agent's
+    // environment. The SDK's default key exists only in this process's memory.
+    sessionSigner: sessionKeySigner,
+    permissions: {
+      calls: params.allowlist.map((to) => ({ to })),
+      spend: [
+        {
+          limit: BigInt(toBaseUnits(String(params.spendCapUsd), params.token)),
+          period: params.period,
+          token: params.token.address,
+        },
+      ],
+    },
+    expiry,
+  });
+}
+
+/**
+ * The two approvals a session needs before it can pay over x402.
+ *
+ * A smart account accepts a session key's ERC-1271 signature only from a
+ * contract approved as a checker for that key, and the permit2 rail also needs
+ * the token approved to Permit2. Neither is part of granting; both are
+ * owner-signed transactions, so they run once, here.
+ */
+export async function approveForX402(
+  client: Client,
+  net: Network,
+  wallet: { address: Address },
+  adminSigner: Signer,
+  session: Session,
+  token: TokenInfo,
+): Promise<{ checker: Hex[] }> {
+  const { PERMIT2_ADDRESS } = await sdk();
+  const hashes: Hex[] = [];
+  // eip3009 rail: the token contract itself verifies the authorization.
+  const tokenChecker = await client.approveSignatureChecker({
+    wallet,
+    signer: adminSigner,
+    session,
+    checker: token.address,
+    chainId: net.chainId,
+  });
+  if (tokenChecker.transactionHash) hashes.push(tokenChecker.transactionHash);
+  // permit2 rail: Permit2 verifies, and moves the token with an allowance.
+  const permit2Checker = await client.approveSignatureChecker({
+    wallet,
+    signer: adminSigner,
+    session,
+    checker: PERMIT2_ADDRESS,
+    chainId: net.chainId,
+  });
+  if (permit2Checker.transactionHash) hashes.push(permit2Checker.transactionHash);
+  const allowance = await client.approveTokenForPermit2({
+    wallet,
+    signer: adminSigner,
+    token: token.address,
+    chainId: net.chainId,
+  });
+  if (allowance.transactionHash) hashes.push(allowance.transactionHash);
+  return { checker: hashes };
+}
+
+/** Revoke the session everywhere it lives. One transaction per chain. */
+export async function revokeManagerSession(
+  client: Client,
+  wallet: { address: Address },
+  adminSigner: Signer,
+  session: Session | Hex,
+): Promise<import('@altananetwork/sdk').ClientRevokeSessionResult> {
+  return client.revokeSession({ wallet, signer: adminSigner, session });
+}
+
+// ── Persistence + load ────────────────────────────────────────────────────────
+/** Persist the session WITHOUT key material: `serializeSession` drops it by design. */
+export async function saveSession(session: Session): Promise<{ path: string }> {
+  const { serializeSession } = await sdk();
+  const path = statePath(SESSION_FILE);
+  writeJson(path, serializeSession(session));
+  return { path };
+}
+
+export interface LiveSession {
+  session: Session;
+  wallet: Address;
+}
+
+/** Load the granted session from disk, rebuilt with the session key from the environment. */
+export async function loadLiveSession(): Promise<LiveSession | null> {
+  const stored = readJson<SerializedSession>(statePath(SESSION_FILE));
+  if (!stored) return null;
+  const { deserializeSession } = await sdk();
+  if (!optional('ALTANA_SESSION_KEY')) {
+    throw new ConfigError(
+      `a granted session is stored in ${SESSION_FILE} but ALTANA_SESSION_KEY is not set; ` +
+        'the session cannot sign without its key',
+    );
+  }
+  const session = deserializeSession(stored, await sessionSigner());
+  return { session, wallet: session.walletAddress };
+}
+
+export function sessionFilePath(): string {
+  return statePath(SESSION_FILE);
+}
+
+/** Wrap a relay/chain failure with the fact that nothing was retried. */
+export function asAltanaError(err: unknown, what: string): ExternalError {
+  return new ExternalError(`${what} failed: ${(err as Error).message}`, { retryable: true });
+}

@@ -11,11 +11,14 @@
     "check": "tsc --noEmit",
     "register": "tsx scripts/00_register.ts",
     "cohort": "tsx scripts/01_run_cohort.ts",
+    "altana:setup": "tsx scripts/10_altana_setup.ts",
     "seller": "tsx scripts/serve_seller.ts",
     "verify": "tsx scripts/verify.ts",
     "test": "node --import tsx --test tests/*.test.ts"
   },
   "dependencies": {
+    "@agentvault/playwright": "https://app.agentvault.io/sdk/agentvault-playwright.tgz",
+    "@altananetwork/sdk": "^1.2.0",
     "@celo/attribution-tags": "^0.7.0",
     "@hono/node-server": "^2.1.11",
     "@x402/core": "^2.33.0",
