@@ -4,4 +4,4 @@ What it does here: per-request HTTP payments on Celo mainnet. The Enrichment age
 
 Docs/facilitator: <https://x402.celo.org>
 
-**Status:** not yet integrated.
+**Status:** implemented — buyer loop in `src/integrations/x402/buyer.ts` (quote → cap guard → pay → report settlement); seller endpoint in `src/integrations/x402/seller.ts` (`@x402/hono`, explicit price object, `X-API-Key` on verify/settle). The payer is `X402_PAYER_PRIVATE_KEY` when set, so spend can run under the Altana session key.

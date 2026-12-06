@@ -7,4 +7,4 @@ What it does here:
 
 Docs: <https://docs.celo.org/build-on-celo/build-with-ai/8004>
 
-**Status:** not yet integrated.
+**Status:** implemented — `src/integrations/erc8004.ts` (registration file → tagged `register` → agent id), run by `scripts/00_register.ts`.

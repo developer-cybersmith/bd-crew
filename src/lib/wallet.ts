@@ -25,13 +25,17 @@ import { viemChain, type Network } from './network.ts';
 
 /** Load the agent's signing account, or fail with a clear message. */
 export function accountFromEnv(): PrivateKeyAccount {
-  const raw = optional('AGENT_PRIVATE_KEY') ?? optional('CELO_PRIVATE_KEY');
+  return accountFromPrivateKey(optional('AGENT_PRIVATE_KEY') ?? optional('CELO_PRIVATE_KEY'));
+}
+
+/** Build an account from an explicit hex key string, with a labelled error. */
+export function accountFromPrivateKey(raw: string | undefined, label = 'AGENT_PRIVATE_KEY'): PrivateKeyAccount {
   if (!raw) {
-    throw new ConfigError('set AGENT_PRIVATE_KEY (or CELO_PRIVATE_KEY) to send transactions');
+    throw new ConfigError(`set ${label} (or CELO_PRIVATE_KEY) to send transactions`);
   }
   const key = (raw.startsWith('0x') ? raw : `0x${raw}`) as Hex;
   if (!/^0x[0-9a-fA-F]{64}$/.test(key)) {
-    throw new ConfigError('the agent private key is not 32 bytes of hex');
+    throw new ConfigError(`${label} is not 32 bytes of hex`);
   }
   return privateKeyToAccount(key);
 }

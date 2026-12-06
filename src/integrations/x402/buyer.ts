@@ -12,8 +12,19 @@
  * spend from the payer side instead (the settlement hash + Transfer event).
  */
 import { ExternalError, PolicyError } from '../../lib/errors.ts';
+import { optional } from '../../lib/env.ts';
 import type { Network } from '../../lib/network.ts';
-import { accountFromEnv } from '../../lib/wallet.ts';
+import { accountFromEnv, accountFromPrivateKey } from '../../lib/wallet.ts';
+
+/**
+ * The wallet that signs x402 payments. `X402_PAYER_PRIVATE_KEY` wins when set,
+ * so the spend can run under the Altana session key rather than the agent key.
+ * When Altana's SDK exposes a session signer, plug it in here.
+ */
+function payerAccount() {
+  const dedicated = optional('X402_PAYER_PRIVATE_KEY');
+  return dedicated ? accountFromPrivateKey(dedicated, 'X402_PAYER_PRIVATE_KEY') : accountFromEnv();
+}
 
 const PAYMENT_REQUIRED = 'payment-required';
 const PAYMENT_RESPONSE = 'x-payment-response';
@@ -81,7 +92,7 @@ export function guard(priceUsd: number, maxAmountUsd: string): void {
 /** Steps 3 + 4: sign, pay, retry, and report the settlement. */
 export async function pay(net: Network, options: BuyOptions): Promise<BuyResult> {
   const cap = options.maxAmountUsd ?? process.env.X402_MAX_AMOUNT_PER_PAYMENT ?? '0.50';
-  const account = accountFromEnv();
+  const account = payerAccount();
 
   let mods: { fetch: any; evm: any };
   try {

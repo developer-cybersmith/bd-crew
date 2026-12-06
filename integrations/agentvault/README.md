@@ -7,4 +7,4 @@ What it does here:
 
 Docs: <https://docs.agentvault.io>
 
-**Status:** not yet integrated.
+**Status:** implemented — `src/integrations/agentvault/client.ts` (vaulted `checkout` + `vaultedLogin`). The HTTP shapes are this repo's local contract; confirm them against the Agent Vault docs and adjust `HttpAgentVault`. `MockAgentVault` drives offline rehearsals.

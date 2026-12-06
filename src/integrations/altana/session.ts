@@ -19,7 +19,7 @@ import { privateKeyToAccount, type PrivateKeyAccount } from 'viem/accounts';
 import { ConfigError, PolicyError } from '../../lib/errors.ts';
 import { list, number, optional, required } from '../../lib/env.ts';
 import { resolveNetwork, resolveToken, type Network, type TokenInfo } from '../../lib/network.ts';
-import { publicClient } from '../../lib/wallet.ts';
+import { publicClient, appendAttribution } from '../../lib/wallet.ts';
 
 export interface SessionPolicy {
   token: TokenInfo;
@@ -89,11 +89,18 @@ export class AltanaSession {
     };
   }
 
-  /** Send one ERC-20 transfer under the session key, after the policy check. */
+  /**
+   * Send one ERC-20 transfer under the session key, after the policy check.
+   *
+   * The transfer calldata carries the ERC-8021 attribution tag: session spends
+   * are non-x402 spends, and the brief requires every such tx to be tagged. The
+   * suffix rides after the ABI arguments, which ERC-20 ignores.
+   */
   async transfer(to: `0x${string}`, amountUsd: number): Promise<Hex> {
     this.check(to, amountUsd);
     const base = this.toBaseUnits(amountUsd);
-    const data = encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [to, base] });
+    const body = encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [to, base] });
+    const data = appendAttribution(body);
     const { createWalletClient, http } = await import('viem');
     const { viemChain } = await import('../../lib/network.ts');
     const wallet = createWalletClient({ account: this.account, chain: viemChain(this.net), transport: http(this.net.rpcUrl) });

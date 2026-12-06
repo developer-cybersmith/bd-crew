@@ -10,4 +10,4 @@ Every on-chain payment the crew makes is signed under this session key, so a com
 
 Docs: <https://docs.altana.network>
 
-**Status:** not yet integrated.
+**Status:** implemented — `src/integrations/altana/session.ts`. It signs with the session key and mirrors the cap/allowlist/expiry locally so a disallowed spend fails before it is signed; session spends are ERC-8021 tagged. The on-chain grant and the one-transaction revoke are Altana SDK calls (the owner side) and are the remaining hook to wire.
