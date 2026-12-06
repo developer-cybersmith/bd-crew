@@ -173,6 +173,6 @@ Packaging rules:
    c. **WhatsApp message** — the engine plan's channel #2; needs a sender path.
    d. **Email via vaulted Gmail login** — original plan; adds a third Vault primitive but the most setup.
    Default if undecided by H5: (a) + operator sends one manually on camera.
-2. Final crew name (decided: BD Crew).
+2. ~~Final crew name~~ DECIDED: **BD Crew**.
 3. Any real third-party voice-AI company whose cohort this could genuinely be (stronger named-user story than operator-runs-own-crew)?
 4. Who records/edits the video, and when (H6 block)?
