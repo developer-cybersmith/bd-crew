@@ -96,7 +96,7 @@ the same flow spend on-chain.
 
 ## Status
 
-See [docs/FRESHNESS.md](docs/FRESHNESS.md) for what is new code vs. pre-existing reference, and [docs/BRIEF.md](docs/BRIEF.md) for scope.
+See [docs/FRESHNESS.md](docs/FRESHNESS.md) for what is new code vs. pre-existing reference, [docs/BRIEF.md](docs/BRIEF.md) for scope, and [docs/SUBMISSION.md](docs/SUBMISSION.md) for the ready-to-paste Loops field values.
 
 ## Demo video
 
