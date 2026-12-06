@@ -7,7 +7,7 @@
 import { appendFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { keccak256, toHex } from 'viem';
-import type { Contact } from '../people_finder/proxycurl.ts';
+import type { Contact } from '../people_finder/vendor.ts';
 import type { ScoredCompany } from '../enrichment/score.ts';
 
 export interface Draft {

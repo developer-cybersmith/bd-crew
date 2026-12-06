@@ -1,10 +1,22 @@
 # Agent Vault integration
 
-What it does here:
+What it does here — two primitives, both load-bearing for the core job:
 
-1. **Vaulted card purchase** — the crew buys a data-tool (Proxycurl) credit pack on the tool's regular public website checkout using a card stored in Agent Vault; card details never touch this repo.
-2. **Vaulted login** — the crew logs into the tool's account dashboard through Agent Vault's credential vault to retrieve the API key created after purchase.
+1. **Vaulted login** — the crew signs in to the data vendor's dashboard through
+   Agent Vault. It fills mock tokens; the vault substitutes the real email,
+   password and TOTP inside its own proxy, so no real credential enters this
+   process. The login returns a **non-secret session handle**.
+2. **Agent-wallet payment** — the crew buys the contacts from the vendor's paid
+   Buy route with the vault's agent wallet (`av_wallet_<userId>`), scoped to that
+   session handle. The crew holds no card.
+
+Remove the vault and there is no session handle and no card, so the vendor refuses
+the data. The vault's payment settles the vendor's route on the vault's own rail;
+it is not a Celo transaction, so it carries no ERC-8021 tag (the tagged Celo rail
+is the Altana session, in `../altana/`).
 
 Docs: <https://docs.agentvault.io>
 
-**Status:** implemented — `src/integrations/agentvault/client.ts` (vaulted `checkout` + `vaultedLogin`). The HTTP shapes are this repo's local contract; confirm them against the Agent Vault docs and adjust `HttpAgentVault`. `MockAgentVault` drives offline rehearsals.
+**Implementation:** `src/integrations/agentvault/client.ts` (`SdkAgentVault` for
+the live SDK, `MockAgentVault` for offline rehearsals). The SDK is installed from
+the dashboard's own URL, so it is loaded at runtime and only on the live path.

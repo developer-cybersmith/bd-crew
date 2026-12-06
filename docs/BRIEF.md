@@ -49,7 +49,7 @@ Supersedes v1 scope (withdrawn). RULE: no employer branding anywhere in this ent
 **ORDERING IS IRREVERSIBLE: all registrations + the attribution tag BEFORE the first transaction meant to count.**
 
 Shared (every entry):
-- [ ] (H1, Ravi) Agent Vault account: 1 card (cap $25, allowlist proxycurl.com) + 2 logins (Proxycurl, Gmail or fallback)
+- [ ] (H1, Ravi) Agent Vault account: 1 card (cap $25, allowlist the data gateway `usebuy.ai`) + 1 login (the data-vendor dashboard)
 - [ ] (H1, Ravi) Altana wallet created; faucet CELO (code `PM2M4C`) + USD₮ (code `QXO4ND`, 3rd char is letter O)
 - [ ] (H1, Ravi) X402 seller API key at x402.celo.org (GitHub sign-in; 100 free mainnet settlement credits) — REQUIRED for the paid-job endpoint
 - [ ] (H1, Jayesh) ERC-8004 registration × 4 agents; ERC-8021 tag wired into tx-building code

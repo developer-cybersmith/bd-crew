@@ -9,9 +9,11 @@
  *      tokens (`av_login_<label>_password_<id>`); the vault swaps in the real
  *      email, password and TOTP code at submit. This is the primitive the Agent
  *      Vault track requires (a sign-in satisfies "acts on a regular website").
- *   2. `pay` — pay a Buy route from the account's agent wallet
- *      (`av_wallet_<userId>`), subject to the agent cards' spending rules. This
- *      is the x402-style onchain payment alongside the web action.
+ *   2. `pay` — pay a paid Buy route (`gateway.usebuy.ai`) from the account's agent
+ *      wallet (`av_wallet_<userId>`), subject to the agent cards' spending rules.
+ *      This settles the vendor's route on the vault's own rail; it is NOT the
+ *      crew's Celo transaction, so it carries no ERC-8021 tag. The crew's tagged
+ *      Celo activity is the Altana rail (see integrations/altana).
  *
  * The SDK is installed per the Agent Vault dashboard's "Set up your agent" step
  * (it is deliberately not on npm), so it is loaded at runtime and only on the
@@ -36,9 +38,9 @@ export interface VaultLoginSummary {
 }
 
 export interface LoginRequest {
-  /** The page to sign in on, e.g. https://nubela.co/proxycurl/dashboard */
+  /** The page to sign in on, e.g. the vendor dashboard or Buy's gateway. */
   siteUrl: string;
-  /** The vault login handle, e.g. "proxycurl". Falls back to the only match. */
+  /** The vault login handle, e.g. "data-vendor". Falls back to the only match. */
   loginId: string;
 }
 
@@ -400,7 +402,7 @@ export class MockAgentVault implements AgentVault {
   }
 
   async listLogins(): Promise<VaultLoginSummary[]> {
-    return [{ label: 'proxycurl', website: 'nubela.co', hasEmail: true, hasUsername: false, hasTotp: false }];
+    return [{ label: 'data-vendor', website: 'usebuy.ai', hasEmail: true, hasUsername: false, hasTotp: false }];
   }
 
   async vaultedLogin(request: LoginRequest): Promise<VaultedSession> {

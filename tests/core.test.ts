@@ -13,6 +13,7 @@ import { guard, extractPriceUsd } from '../src/integrations/x402/buyer.ts';
 import { MockAgentVault } from '../src/integrations/agentvault/client.ts';
 import { composeDraft } from '../src/agents/messenger/draft.ts';
 import { VaultPaidPeopleFinder, parseContacts } from '../src/agents/people_finder/vault_data.ts';
+import { mapHunterContacts } from '../src/agents/people_finder/vendor.ts';
 import { settlementEntry } from '../src/integrations/x402/seller.ts';
 import { inferenceRoute, dataRoute, isBuyRoute } from '../src/integrations/buy/client.ts';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -130,10 +131,10 @@ test('the offline Agent Vault driver performs no browser action and no payment',
   const vault = new MockAgentVault();
   assert.equal(await vault.agentWallet(), 'av_wallet_mock');
   const logins = await vault.listLogins();
-  assert.equal(logins[0]?.label, 'proxycurl');
+  assert.equal(logins[0]?.label, 'data-vendor');
 
-  const session = await vault.vaultedLogin({ siteUrl: 'https://nubela.co/proxycurl/dashboard', loginId: 'proxycurl' });
-  assert.equal(session.label, 'proxycurl');
+  const session = await vault.vaultedLogin({ siteUrl: 'https://gateway.usebuy.ai/dashboard', loginId: 'data-vendor' });
+  assert.equal(session.label, 'data-vendor');
   assert.match(session.handle, /^av_session_/);
   assert.equal((await session.observe()).mock, true);
   await session.close();
@@ -146,7 +147,7 @@ test('the offline Agent Vault driver performs no browser action and no payment',
 test('the vault-paid finder buys contacts only with a live vault session', async () => {
   const vault = new MockAgentVault();
   const purchases: Array<{ what: string; amountUsd: number }> = [];
-  const session = await vault.vaultedLogin({ siteUrl: 'https://nubela.co/proxycurl/dashboard', loginId: 'proxycurl' });
+  const session = await vault.vaultedLogin({ siteUrl: 'https://gateway.usebuy.ai/dashboard', loginId: 'data-vendor' });
   const finder = new VaultPaidPeopleFinder(vault, {
     route: 'https://gateway.usebuy.ai/v1/people/find',
     maxAmountUsd: '0.05',
@@ -186,6 +187,35 @@ test('parseContacts reads both shapes and refuses junk', () => {
   assert.equal(parseContacts(JSON.stringify([{ name: 'B', domain: 'y.test' }])).length, 1);
   assert.equal(parseContacts(undefined).length, 0);
   assert.throws(() => parseContacts('not json'), /non-JSON/);
+});
+
+test('the Hunter vendor maps a domain search to contacts and prefers the ICP roles', () => {
+  const payload = {
+    data: {
+      domain: 'chime.com',
+      organization: 'Chime',
+      emails: [
+        { first_name: 'Dana', last_name: 'Reed', position: 'Head of Customer Support', value: 'dana@chime.com', linkedin: 'https://linkedin.com/in/dana' },
+        { first_name: 'Sam', last_name: 'Ito', position: 'Staff Engineer', value: 'sam@chime.com' },
+        { first_name: 'Lee', last_name: 'Okafor', position: 'VP Operations', value: 'lee@chime.com' },
+      ],
+    },
+  };
+  const contacts = mapHunterContacts(payload, 'chime.com', ['Head of Customer Support', 'VP Operations']);
+  assert.equal(contacts.length, 2);
+  assert.equal(contacts[0]?.company, 'Chime');
+  assert.equal(contacts[0]?.name, 'Dana Reed');
+  assert.equal(contacts[0]?.email, 'dana@chime.com');
+  assert.match(contacts[0]?.linkedinUrl ?? '', /linkedin/);
+  // The engineer is filtered out by the ICP roles.
+  assert.equal(contacts.some((c) => c.email === 'sam@chime.com'), false);
+});
+
+test('the Hunter vendor falls back to the top contacts when no role matches', () => {
+  const payload = { data: { organization: 'X', emails: [{ first_name: 'A', position: 'Engineer' }, { first_name: 'B', position: 'Designer' }] } };
+  const contacts = mapHunterContacts(payload, 'x.test', ['Head of Support']);
+  assert.equal(contacts.length, 2);
+  assert.equal(contacts[0]?.domain, 'x.test');
 });
 
 test('the seller records a settlement with the payer and the PayTo address', () => {

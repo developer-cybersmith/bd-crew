@@ -15,10 +15,10 @@ It is itself open for business: clients commission a cohort by paying over **x40
   Remove the vault and the crew has no session handle and no card, so the vendor
   refuses the data.
 - **Altana** — the crew's on-chain spending authority: a session-key wallet with an
-  on-chain spend cap, a call allowlist and an expiry. The cap bounds the whole
-  commission (the crew's local budget is seeded from it), and it signs the x402
-  inference payments and transfers. The SDK sets the ERC-8021 tag on those
-  transactions.
+  on-chain spend cap, a call allowlist and an expiry. The cap is enforced on-chain
+  for every transaction the Altana wallet signs (the x402 inference payments and
+  transfers), and the crew's local budget guard mirrors it. The SDK sets the
+  ERC-8021 tag on those transactions.
 
 ### Two money rails, on purpose
 
@@ -29,8 +29,11 @@ The crew uses two rails because the two sponsors own two different things:
 | Agent Vault card rail | the vault (crew holds no card) | the vendor's contact data | no card **and** no session handle → no data |
 | Altana wallet rail | the session key (on-chain cap) | x402 inference + any transfer | no session key → no on-chain spend, no client cap |
 
-The client's on-chain cap governs both: the local budget guard that gates the vault
-spend is clamped to the Altana session's remaining cap in `managerFromEnv`.
+The local budget guard that gates the vault spend is **clamped to the Altana
+session's remaining cap** in `managerFromEnv`, so the two rails share one client
+budget. Be precise about what that is: the chain enforces the cap only on
+transactions signed by the Altana wallet; for the vault's off-chain data purchase
+the clamp is a **local mirror** of the cap, not on-chain enforcement.
 
 ## The crew
 
@@ -74,11 +77,11 @@ Judges verify every row from the public Celo RPC — see [evidence/README.md](ev
 ## Compliance and data
 
 Person-level contact data is **bought** from a commercial vendor's authenticated
-API; nothing is scraped, and no data is pulled that the signed-in account could not
-pull itself. The crew minimises (only the ICP's roles, only domains that passed),
-never auto-sends (every draft is human-approved), and honours the vendor's terms.
-The full basis — controller, lawful basis, retention and the vendor-fallback order
-— is in [docs/DATA_SOURCING.md](docs/DATA_SOURCING.md).
+API — **Hunter.io** Domain Search by default — and nothing is scraped. The crew
+minimises (only the ICP's roles, only domains that passed), never auto-sends
+(every draft is human-approved), and honours the vendor's terms. The full basis —
+controller, lawful basis, a legitimate-interests balancing test, retention and the
+vendor-fallback order — is in [docs/DATA_SOURCING.md](docs/DATA_SOURCING.md).
 
 ## Attribution
 

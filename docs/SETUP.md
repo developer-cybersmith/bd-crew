@@ -121,10 +121,12 @@ password.
 1. Go to <https://app.agentvault.io> and create an account.
 2. Add a **payment card** (agent wallet or card), with:
    - a low spend cap (for example $25),
-   - a merchant allowlist that includes the data vendor (for example `proxycurl.com`),
+   - a merchant allowlist that includes the data vendor's paid gateway (for
+     example `usebuy.ai`), and
    - "approve every purchase" ON if you want a kill moment to show.
-3. Add a **login** for the data vendor dashboard (for example the Proxycurl
-   dashboard at `nubela.co`), so the agent can sign in without the credentials.
+3. Add a **login** for the data vendor's dashboard, so the agent can sign in
+   without the credentials. (Proxycurl shut down in July 2025 — use a current
+   vendor and set `DATA_VENDOR_SITE_URL` / `DATA_VENDOR_LOGIN_ID` to match.)
 4. Open **"Set up your agent"** and copy the three variables it gives you:
 
 ```bash
@@ -149,6 +151,22 @@ AGENT_VAULT_DATA_ROUTE=
 AGENT_VAULT_DATA_MAX_USD=0.05
 AGENT_VAULT_DATA_TOKEN=USDC
 ```
+
+### Step 3b — the data vendor key (optional, 5 min)
+
+This is the direct-key fallback, used when no paid Buy route is set. The default
+vendor is **Hunter.io**; it has a free tier and a simple Domain Search API.
+
+1. Create a key at <https://hunter.io/api-keys>.
+2. Add it to `.env`:
+
+```bash
+DATA_VENDOR_PROVIDER=hunter
+HUNTER_API_KEY=
+```
+
+With a key set and no paid route, `npm run cohort` calls Hunter directly. With
+neither, the offline mock runs and is marked as mock in the transcript.
 
 ---
 
@@ -224,4 +242,5 @@ npm run altana:setup -- --revoke
 | `ALTANA_SESSION_KEY` | Step 2, `npm run keys:new` |
 | `SELF_AGENT_PAY_*` | Step 3, Agent Vault dashboard |
 | `X402_API_KEY`, `SELLER_PAY_TO` | Step 4, x402.celo.org |
-| `PROXYCURL_API_KEY` | Optional; the vaulted login is the real path |
+| `HUNTER_API_KEY` (or `DATA_VENDOR_API_KEY`) | Optional; Hunter.io Domain Search, a live vendor. The vault-paid route is the real path |
+| `DATA_VENDOR_SITE_URL`, `DATA_VENDOR_LOGIN_ID` | Step 3, the vault login handle for the vendor dashboard |

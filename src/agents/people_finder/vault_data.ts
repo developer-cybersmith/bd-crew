@@ -19,7 +19,7 @@
  */
 import { ExternalError } from '../../lib/errors.ts';
 import type { AgentVault } from '../../integrations/agentvault/client.ts';
-import type { Contact, PeopleFinder } from './proxycurl.ts';
+import type { Contact, PeopleFinder } from './vendor.ts';
 
 export interface VaultDataPurchase {
   what: string;

@@ -6,13 +6,15 @@
  *      signs in to the vendor through the Agent Vault, then buys the data with the
  *      vault's agent wallet. This is the real path and the vault is load-bearing:
  *      no login means no session handle, and the vendor refuses the data.
- *   2. `PROXYCURL_API_KEY` — a rehearsal fallback that calls the vendor directly.
- *   3. `MockPeopleFinder` — a deterministic, offline stand-in.
+ *   2. A direct vendor key (`HUNTER_API_KEY` or `DATA_VENDOR_API_KEY`) — a real
+ *      vendor call, no vault. Hunter.io by default; see `vendor.ts`.
+ *   3. `MockPeopleFinder` — a deterministic, offline stand-in, marked as mock in the
+ *      transcript. Never presented as live.
  */
 import { optional } from '../../lib/env.ts';
 import type { AgentVault } from '../../integrations/agentvault/client.ts';
 import { dataRoute } from '../../integrations/buy/client.ts';
-import { MockPeopleFinder, ProxycurlClient, type PeopleFinder } from './proxycurl.ts';
+import { MockPeopleFinder, vendorFromEnv, type PeopleFinder } from './vendor.ts';
 import { VaultPaidPeopleFinder, type VaultDataPurchase } from './vault_data.ts';
 
 export interface FinderOptions {
@@ -34,8 +36,7 @@ export function peopleFinderFromEnv(vault: AgentVault, options: FinderOptions = 
       ...(options.onPurchase ? { onPurchase: options.onPurchase } : {}),
     });
   }
-  const key = optional('PROXYCURL_API_KEY');
-  return key ? new ProxycurlClient(key) : new MockPeopleFinder();
+  return vendorFromEnv() ?? new MockPeopleFinder();
 }
 
 export type { VaultDataPurchase };

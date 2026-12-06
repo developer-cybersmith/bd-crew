@@ -45,6 +45,14 @@ function transcript(report: CohortReport, approvedId: string | undefined, reject
   const parts: string[] = [];
   parts.push('# BD Crew — end-to-end run');
   parts.push('');
+  // Never let a mock run look live. Say which one this is, at the top.
+  const live = Boolean(process.env.SELF_AGENT_PAY_API_KEY) && report.session.mode === 'onchain';
+  parts.push(
+    live
+      ? '- **Run mode: LIVE** — real vault and on-chain session; every spend below is real.'
+      : '- **Run mode: OFFLINE REHEARSAL (MOCK)** — mock vault and a derived session with no on-chain authority. No payment is sent; all hashes and data are stand-ins.',
+  );
+  parts.push('');
   parts.push(line('Cohort', report.cohortId));
   parts.push(line('ICP', report.icp));
   parts.push(line('Created', report.createdAt));

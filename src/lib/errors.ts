@@ -25,7 +25,7 @@ export class PolicyError extends Error {
   }
 }
 
-/** A dependency outside our control failed (facilitator, Proxycurl, chain RPC). */
+/** A dependency outside our control failed (facilitator, data vendor, chain RPC). */
 export class ExternalError extends Error {
   readonly code = 'EXTERNAL';
   readonly retryable: boolean;

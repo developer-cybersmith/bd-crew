@@ -8,13 +8,15 @@
  *     crew signs in without holding the password and buys the contacts without
  *     holding the card. Remove it and there is no session handle and no card, so
  *     the vendor refuses the data — the vault is load-bearing for the data.
- *   - Altana session (wallet rail): the on-chain spending authority. It bounds the
- *     crew's whole commission (the local budget is seeded from its cap) and signs
- *     the x402 inference payments and any transfer. Remove it and the crew cannot
- *     spend on-chain at all, and the cap that the client set no longer exists.
+ *   - Altana session (wallet rail): the on-chain spending authority. The account
+ *     contract enforces its cap, allowlist and expiry on every transaction the
+ *     Altana wallet signs (the x402 inference payments and any transfer). The
+ *     crew's local budget guard mirrors that cap. Remove the session and the crew
+ *     cannot spend on-chain at all, and the client's cap no longer exists.
  *
- * Both the client's commission (a local budget guard, clamped to the session cap)
- * and the session's own on-chain cap are checked before anything is spent.
+ * Both the local budget guard (mirroring the session cap) and the session's own
+ * on-chain check run before anything is spent. The chain is the authority for the
+ * wallet rail; the local guard only mirrors it for the vault's off-chain data call.
  *
  * Interface (per agents/manager/README.md):
  *   runCohort(icp, limit)  -> cohort id + delivered artifacts
@@ -34,7 +36,7 @@ import { resolveNetwork, type Network } from '../../lib/network.ts';
 import { altanaFromEnv, type AltanaSpend } from '../../integrations/altana/session.ts';
 import { agentVaultFromEnv, type AgentVault } from '../../integrations/agentvault/client.ts';
 import { peopleFinderFromEnv } from '../people_finder/finder.ts';
-import type { Contact, PeopleFinder } from '../people_finder/proxycurl.ts';
+import type { Contact, PeopleFinder } from '../people_finder/vendor.ts';
 import { draftFor, pendingDrafts, type Draft } from '../messenger/draft.ts';
 import { scoreCandidate, scoreCompany, type Candidate, type ScoredCompany } from '../enrichment/score.ts';
 import { inferenceRoute } from '../../integrations/buy/client.ts';
@@ -168,10 +170,16 @@ export class Manager {
     let vaultSession: { label: string; handle: string } | undefined;
     let openSession: Awaited<ReturnType<AgentVault['vaultedLogin']>> | undefined;
     if (qualified.length > 0) {
-      const siteUrl = optional('PROXYCURL_SITE_URL') ?? 'https://nubela.co/proxycurl/dashboard';
+      // The vendor is reached through Buy's gateway. Proxycurl (Nubela) shut down in
+      // July 2025, so the default points at the Buy-hosted vendor dashboard; set
+      // DATA_VENDOR_SITE_URL to the account's own dashboard.
+      const siteUrl =
+        optional('DATA_VENDOR_SITE_URL') ??
+        optional('PROXYCURL_SITE_URL') ??
+        'https://gateway.usebuy.ai/dashboard';
       openSession = await this.vault.vaultedLogin({
         siteUrl,
-        loginId: optional('PROXYCURL_LOGIN_ID') ?? 'proxycurl',
+        loginId: optional('DATA_VENDOR_LOGIN_ID') ?? optional('PROXYCURL_LOGIN_ID') ?? 'data-vendor',
       });
       vaultSession = { label: openSession.label, handle: openSession.handle };
       recordEvidence({
@@ -309,8 +317,10 @@ export class Manager {
 export async function managerFromEnv(): Promise<Manager> {
   const net = resolveNetwork();
   const session = await altanaFromEnv(net);
-  // The client's commission can never exceed the session's on-chain cap, so the
-  // one cap the client set bounds the vault spend too, through this local guard.
+  // The client's commission mirrors the session's on-chain cap: the local budget
+  // guard can never exceed it, so the two rails draw on one client budget. (The
+  // chain enforces the cap only on Altana-signed transactions; for the vault's
+  // off-chain data call this clamp is a local mirror, not on-chain enforcement.)
   const cap = Math.min(number('COHORT_BUDGET_USD', 25), session.status().remainingUsd);
   return new Manager(session, agentVaultFromEnv(), new Budget(cap), net);
 }
