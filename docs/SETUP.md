@@ -151,6 +151,8 @@ offline mock runs.
 The crew enriches employee data from Buy's real x402 routes
 (<https://gateway.usebuy.ai>). It buys a people search, then a per-person enrich.
 This path is on by default, and every call is paid by the Agent Vault agent wallet.
+Each step also holds a second vendor route, tried only when the first finds no
+people or fails, so one vendor outage does not lose the run.
 
 ```bash
 BUY_PEOPLE=on
@@ -158,6 +160,8 @@ BUY_PEOPLE_SEARCH_ROUTE=            # default: Buy's ploid-linkedin-search route
 BUY_PEOPLE_ENRICH_ROUTE=            # default: Buy's contactout work-email route
 BUY_PEOPLE_ENRICH=on                # off skips the per-person enrich step
 BUY_PEOPLE_MAX_RESULTS=5            # 1, 5 or 10 — the search tier and its price
+BUY_PEOPLE_SEARCH_FALLBACK=on       # off disables the second search route
+BUY_PEOPLE_ENRICH_FALLBACK=on       # off disables the second enrich route
 AGENT_VAULT_DATA_TOKEN=USDC         # USDC, USDT or USAT
 ```
 

@@ -15,10 +15,14 @@ import { composeDraft } from '../src/agents/messenger/draft.ts';
 import { VaultPaidPeopleFinder, parseContacts } from '../src/agents/people_finder/vault_data.ts';
 import { mapHunterContacts } from '../src/agents/people_finder/vendor.ts';
 import {
+  apifyProfileEnricherBody,
+  apifyProfileSearchBody,
   BUY_ROUTES,
   clayPersonBody,
   contactoutQuery,
+  enrichBatchSize,
   linkedinSearchBody,
+  parseEnrichedPeople,
   parseEnrichedPerson,
   parsePeopleSearch,
   searchTier,
@@ -222,6 +226,20 @@ test('the Buy search body and enrich bodies match each route schema', () => {
     body: { 'Professional Profile URL': 'https://www.linkedin.com/in/jane-doe' },
   });
   assert.deepEqual(clayPersonBody('jane@chime.com'), { body: { Email: 'jane@chime.com' } });
+  assert.deepEqual(apifyProfileSearchBody('Head of Customer Support Chime', 3), {
+    body: { search: 'Head of Customer Support Chime' },
+    maxResults: 5,
+  });
+  assert.deepEqual(apifyProfileSearchBody('VP Operations Chime', 5, 'United States'), {
+    body: { search: 'VP Operations Chime', locations: ['United States'] },
+    maxResults: 5,
+  });
+  assert.deepEqual(apifyProfileEnricherBody(['https://www.linkedin.com/in/a', 'https://www.linkedin.com/in/b']), {
+    body: { profileUrls: ['https://www.linkedin.com/in/a', 'https://www.linkedin.com/in/b'] },
+    maxResults: 5,
+  });
+  assert.equal(enrichBatchSize(BUY_ROUTES.apifyProfileEnricher), 10);
+  assert.equal(enrichBatchSize(BUY_ROUTES.contactoutWorkEmail), 1);
 });
 
 test('the search price tier covers the request', () => {
@@ -253,6 +271,67 @@ test('the Buy parsers read people from a search and an enrich response', () => {
   );
   assert.equal(enriched?.email, 'dana@chime.com');
   assert.equal(parseEnrichedPerson(undefined), undefined);
+});
+
+test('the batched enrich parser reads a list of enriched people', () => {
+  const people = parseEnrichedPeople(
+    JSON.stringify({
+      results: [
+        { name: 'Dana Reed', url: 'https://www.linkedin.com/in/dana', email: 'dana@chime.com' },
+        { name: 'Sam Ito', url: 'https://www.linkedin.com/in/sam', email: 'sam@chime.com' },
+      ],
+    }),
+  );
+  assert.equal(people.length, 2);
+  assert.equal(people[1]?.email, 'sam@chime.com');
+  assert.equal(parseEnrichedPeople(undefined).length, 0);
+  assert.equal(parseEnrichedPeople('not json').length, 0);
+});
+
+test('the finder falls through to a second vendor when the first route fails', async () => {
+  const vault = new MockAgentVault();
+  const purchases: Array<{ what: string; amountUsd: number; url: string }> = [];
+  const session = await vault.vaultedLogin({ siteUrl: 'https://gateway.usebuy.ai', loginId: 'data-vendor' });
+
+  // The primary search and primary enrich routes return a body the mock does not
+  // know, so both settle as `unpaid` — the offline stand-in for a vendor outage.
+  const finder = new VaultPaidPeopleFinder(vault, {
+    search: {
+      route: 'https://gateway.usebuy.ai/v1/social/linkedin/tools/ploid-linkedin-search',
+      maxAmountUsd: '0.103',
+      maxResults: 5,
+      build: () => ({ unknownSearch: true }),
+    },
+    fallbackSearch: {
+      route: BUY_ROUTES.apifyProfileSearch,
+      maxAmountUsd: '0.103',
+      maxResults: 5,
+      build: (company, roles) => apifyProfileSearchBody([...roles, company].join(' '), 5),
+    },
+    enrich: {
+      route: BUY_ROUTES.contactoutWorkEmail,
+      maxAmountUsd: '0.523',
+      build: () => ({ unknownEnrich: true }),
+    },
+    fallbackEnrich: {
+      route: BUY_ROUTES.apifyProfileEnricher,
+      maxAmountUsd: '0.203',
+      batchSize: 10,
+      buildBatch: (urls) => apifyProfileEnricherBody(urls),
+    },
+    sessionHandle: session.handle,
+    onPurchase: (p) => purchases.push(p),
+  });
+
+  const contacts = await finder.findPeople('chime.com', ['Head of Customer Support'], 'Chime');
+  // The fallback search found the people; the batched fallback enrich added emails.
+  assert.equal(contacts.length, 5);
+  assert.match(contacts[0]?.email ?? '', /@/);
+  // Two paid calls: the fallback search, then one batched enrich for all 5.
+  assert.equal(purchases.length, 2);
+  assert.equal(purchases[0]?.url, BUY_ROUTES.apifyProfileSearch);
+  assert.equal(purchases[1]?.url, BUY_ROUTES.apifyProfileEnricher);
+  assert.equal(purchases[1]?.amountUsd, 0.203);
 });
 
 test('parseContacts reads both shapes and refuses junk', () => {

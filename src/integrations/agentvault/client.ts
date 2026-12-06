@@ -471,6 +471,22 @@ function mockRouteBody(request: PaymentRequest): string | null {
     return JSON.stringify({ mock: true, results: mockPeople(company, count, roles) });
   }
 
+  // apify profile search: { body: { search, locations? }, maxResults }
+  const search = inner?.search;
+  if (typeof search === 'string' && search.trim()) {
+    const words = search.trim().split(/\s+/);
+    const company = words[words.length - 1] ?? search;
+    const count = Math.min(Number(parsed.maxResults ?? 5) || 5, 5);
+    return JSON.stringify({ mock: true, results: mockPeople(company, count, []) });
+  }
+
+  // apify batched profile enricher: { body: { profileUrls: string[] }, maxResults }
+  const profileUrls = inner?.profileUrls;
+  if (Array.isArray(profileUrls) && profileUrls.length > 0) {
+    const results = profileUrls.map((url) => mockEnrichedPerson(String(url)));
+    return JSON.stringify({ mock: true, results });
+  }
+
   // contactout work email / clay person: an enrich call by profile URL or email.
   const queryParams = parsed.queryParams as Record<string, unknown> | undefined;
   const profile = queryParams?.profile ?? inner?.['Professional Profile URL'] ?? inner?.Email;

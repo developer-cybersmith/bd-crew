@@ -10,10 +10,24 @@
  *      vendor call, no vault. Hunter.io by default; see `vendor.ts`.
  *   3. `MockPeopleFinder` — a deterministic, offline stand-in, marked as mock in the
  *      transcript. Never presented as live.
+ *
+ * The Buy pipeline also holds a second live route per step (another vendor), so one
+ * route being down does not lose the run: an alternative search route, and a
+ * cheaper batched enrich route that fills in any person the first enrich missed.
  */
 import { optional, number } from '../../lib/env.ts';
 import type { AgentVault } from '../../integrations/agentvault/client.ts';
-import { BUY_ROUTES, clayPersonBody, contactoutQuery, enrichPriceUsd, linkedinSearchBody, searchTier } from '../../integrations/buy/routes.ts';
+import {
+  apifyProfileEnricherBody,
+  apifyProfileSearchBody,
+  BUY_ROUTES,
+  clayPersonBody,
+  contactoutQuery,
+  enrichBatchSize,
+  enrichPriceUsd,
+  linkedinSearchBody,
+  searchTier,
+} from '../../integrations/buy/routes.ts';
 import { MockPeopleFinder, vendorFromEnv, type PeopleFinder } from './vendor.ts';
 import { VaultPaidPeopleFinder, type VaultDataPurchase, type VaultEnrichStep, type VaultSearchStep } from './vault_data.ts';
 
@@ -42,9 +56,14 @@ export function enrichRoute(): string | undefined {
 
 export function peopleFinderFromEnv(vault: AgentVault, options: FinderOptions = {}): PeopleFinder {
   if ((optional('BUY_PEOPLE') ?? 'on').toLowerCase() !== 'off') {
+    const enrich = enrichStep();
+    const fallbackEnrich = fallbackEnrichStep();
+    const fallbackSearch = fallbackSearchStep();
     return new VaultPaidPeopleFinder(vault, {
       search: searchStep(),
-      ...(enrichStep() ? { enrich: enrichStep()! } : {}),
+      ...(fallbackSearch ? { fallbackSearch } : {}),
+      ...(enrich ? { enrich } : {}),
+      ...(fallbackEnrich ? { fallbackEnrich } : {}),
       ...(optional('AGENT_VAULT_DATA_TOKEN') ? { token: optional('AGENT_VAULT_DATA_TOKEN')! } : {}),
       sessionHandle: options.sessionHandle ?? '',
       ...(options.onPurchase ? { onPurchase: options.onPurchase } : {}),
@@ -61,7 +80,24 @@ export function searchStep(): VaultSearchStep {
     route,
     maxAmountUsd: optional('AGENT_VAULT_DATA_MAX_USD') ?? tier.usd,
     maxResults: tier.maxResults,
-    build: (company, roles) => linkedinSearchBody(company, roles, tier.maxResults),
+    build: searchBodyFor(route, tier.maxResults),
+  };
+}
+
+/**
+ * The fallback search step — a second vendor, tried only when the first route
+ * returns no people or fails. `BUY_PEOPLE_SEARCH_FALLBACK=off` disables it.
+ */
+export function fallbackSearchStep(): VaultSearchStep | undefined {
+  if ((optional('BUY_PEOPLE_SEARCH_FALLBACK') ?? 'on').toLowerCase() === 'off') return undefined;
+  const route = optional('BUY_PEOPLE_SEARCH_FALLBACK_ROUTE') ?? BUY_ROUTES.apifyProfileSearch;
+  if (route === searchRoute()) return undefined;
+  const tier = searchTier(number('BUY_PEOPLE_MAX_RESULTS', 5));
+  return {
+    route,
+    maxAmountUsd: tier.usd,
+    maxResults: tier.maxResults,
+    build: searchBodyFor(route, tier.maxResults),
   };
 }
 
@@ -69,10 +105,50 @@ export function searchStep(): VaultSearchStep {
 export function enrichStep(): VaultEnrichStep | undefined {
   const route = enrichRoute();
   if (!route) return undefined;
+  return enrichStepFor(route, optional('AGENT_VAULT_ENRICH_MAX_USD'));
+}
+
+/**
+ * The fallback enrich step — a second vendor, tried for any person the first
+ * enrich could not fill. Defaults to Buy's batched Apify enricher (up to 10
+ * profiles in one paid call, far cheaper). `BUY_PEOPLE_ENRICH_FALLBACK=off`
+ * disables it.
+ */
+export function fallbackEnrichStep(): VaultEnrichStep | undefined {
+  if ((optional('BUY_PEOPLE_ENRICH_FALLBACK') ?? 'on').toLowerCase() === 'off') return undefined;
+  const route = optional('BUY_PEOPLE_ENRICH_FALLBACK_ROUTE') ?? BUY_ROUTES.apifyProfileEnricher;
+  if (route === enrichRoute()) return undefined;
+  return enrichStepFor(route, optional('AGENT_VAULT_ENRICH_FALLBACK_MAX_USD'));
+}
+
+/** Build a search step's body builder for the chosen route. */
+function searchBodyFor(
+  route: string,
+  maxResults: number,
+): (company: string, roles: string[]) => unknown {
+  if (route.includes('apify') || route.includes('profile-search')) {
+    // A keyword route: keep the ICP roles in the query with the company, and let
+    // the finder prefer the company match client-side.
+    return (company, roles) => apifyProfileSearchBody([...roles, company].join(' ').trim(), maxResults);
+  }
+  return (company, roles) => linkedinSearchBody(company, roles, maxResults);
+}
+
+/** Build an enrich step for the chosen route (per-call or batched). */
+function enrichStepFor(route: string, maxAmountUsd?: string): VaultEnrichStep {
+  if (route.includes('apify') || route.includes('profile-scraper')) {
+    const batchSize = enrichBatchSize(route);
+    return {
+      route,
+      maxAmountUsd: maxAmountUsd ?? enrichPriceUsd(route, batchSize),
+      batchSize,
+      buildBatch: (urls) => apifyProfileEnricherBody(urls),
+    };
+  }
   const isClay = route.includes('clay');
   return {
     route,
-    maxAmountUsd: optional('AGENT_VAULT_ENRICH_MAX_USD') ?? enrichPriceUsd(route),
+    maxAmountUsd: maxAmountUsd ?? enrichPriceUsd(route),
     build: (profileUrl) => (isClay ? clayPersonBody(profileUrl) : contactoutQuery(profileUrl)),
   };
 }

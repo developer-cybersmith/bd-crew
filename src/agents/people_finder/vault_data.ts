@@ -9,10 +9,14 @@
  * Two paid steps (see `src/integrations/buy/routes.ts` for the route schemas):
  *
  *   1. Search — `ploid-linkedin-search` finds the people at the company, filtered
- *      to the ICP roles. One paid call per company.
+ *      to the ICP roles. One paid call per company. With no people (or on failure)
+ *      the crew falls through to a second search route, e.g. the Apify profile
+ *      search, and prefers the company match client-side.
  *   2. Enrich — one paid call per person to add the work email
  *      (`contactout-v1-linkedin-enrich-work-email`), or the cheaper `clay-person`
- *      for profile and work history only.
+ *      for profile and work history only. Any person it misses is filled in by a
+ *      second enrich route, e.g. the batched Apify profile enricher (up to 10
+ *      profiles in one paid call), so a single vendor outage does not lose the run.
  *
  * The vaulted login is the crew's other precondition: the crew refuses to buy
  * without a live vault session handle, so a run with no vault cannot reach the
@@ -20,7 +24,7 @@
  */
 import { ConfigError, ExternalError } from '../../lib/errors.ts';
 import type { AgentVault } from '../../integrations/agentvault/client.ts';
-import { parseEnrichedPerson, parsePeopleSearch, type BuyPerson } from '../../integrations/buy/routes.ts';
+import { parseEnrichedPeople, parseEnrichedPerson, parsePeopleSearch, type BuyPerson } from '../../integrations/buy/routes.ts';
 import type { Contact, PeopleFinder } from './vendor.ts';
 
 export interface VaultDataPurchase {
@@ -41,19 +45,35 @@ export interface VaultSearchStep {
   build: (company: string, roles: string[]) => unknown;
 }
 
-/** The paid enrich step: one call per person, by profile URL. */
+/** The paid enrich step: one call per person, or one call per batch of people. */
 export interface VaultEnrichStep {
   route: string;
-  /** The most one enrich call may cost, in USD. */
+  /** The most one paid call may cost, in USD (the batch tier's price for a batch route). */
   maxAmountUsd: string;
-  /** Build the paid request body for one profile URL. Pure. */
-  build: (profileUrl: string) => unknown;
+  /** Build the paid request body for one profile URL (a per-call route). */
+  build?: (profileUrl: string) => unknown;
+  /**
+   * Build a batched paid request for up to `batchSize` profile URLs (a batched
+   * route, e.g. Buy's Apify profile enricher). Cheaper per person than one call
+   * each, and the fallback when the per-call route is unavailable.
+   */
+  buildBatch?: (profileUrls: string[]) => unknown;
+  /** The most profiles one paid call may include (batched routes only). */
+  batchSize?: number;
 }
 
 export interface VaultDataOptions {
   search: VaultSearchStep;
+  /** A second paid search route, tried when the first returns no people or fails. */
+  fallbackSearch?: VaultSearchStep;
   /** Omitted skips enrichment and returns the search's own fields. */
   enrich?: VaultEnrichStep;
+  /**
+   * A second enrich route, tried for each person the first could not enrich. Make
+   * it a batched route (`buildBatch`) to fill the remaining emails in one paid call
+   * per batch, at a lower price.
+   */
+  fallbackEnrich?: VaultEnrichStep;
   token?: string;
   /**
    * The live vault session handle from `vaultedLogin`. Required: the crew refuses
@@ -83,48 +103,105 @@ export class VaultPaidPeopleFinder implements PeopleFinder {
     }
     const target = company?.trim() || domain;
     const people = await this.searchAt(target, roles);
-    if (!this.options.enrich) return people.map((p) => toContact(domain, p));
+    const enriched = await this.enrichAll(people);
+    return enriched.map((p) => toContact(domain, p));
+  }
 
-    const contacts: Contact[] = [];
-    for (const person of people) {
-      if (!person.linkedinUrl) {
-        contacts.push(toContact(domain, person));
-        continue;
-      }
+  /** Run the paid search, falling through to the fallback route. */
+  private async searchAt(company: string, roles: string[]): Promise<BuyPerson[]> {
+    const steps = [this.options.search, this.options.fallbackSearch].filter(
+      (s): s is VaultSearchStep => Boolean(s),
+    );
+    let lastError: unknown;
+    for (const step of steps) {
       try {
-        const enriched = await this.enrichPerson(person.linkedinUrl);
-        contacts.push(toContact(domain, { ...person, ...(enriched ?? {}) }));
-      } catch {
-        // One person's enrichment failing must not lose the search result, and must
-        // not lose the money already spent on the search. Keep the search fields.
-        contacts.push(toContact(domain, person));
+        const bodyText = await this.paid(
+          step.route,
+          step.build(company, roles),
+          step.maxAmountUsd,
+          `Buy route — people search at ${company} (up to ${step.maxResults})`,
+        );
+        const people = parsePeopleSearch(bodyText);
+        if (people.length > 0) return preferCompany(people, company);
+      } catch (err) {
+        lastError = err; // try the next search route
       }
     }
-    return contacts;
+    if (lastError) throw lastError;
+    return [];
   }
 
-  private async searchAt(company: string, roles: string[]): Promise<BuyPerson[]> {
-    const { search } = this.options;
-    const body = search.build(company, roles);
-    const bodyText = await this.paid(
-      search.route,
-      body,
-      search.maxAmountUsd,
-      `Buy route — people search at ${company} (up to ${search.maxResults})`,
+  /** Apply each enrich step in turn to the people still missing an email. */
+  private async enrichAll(people: BuyPerson[]): Promise<BuyPerson[]> {
+    const steps = [this.options.enrich, this.options.fallbackEnrich].filter(
+      (s): s is VaultEnrichStep => Boolean(s),
     );
-    return parsePeopleSearch(bodyText);
+    let current = people;
+    for (const step of steps) {
+      if (!current.some((p) => p.linkedinUrl && !p.email)) break;
+      current =
+        step.buildBatch && (step.batchSize ?? 1) > 1
+          ? await this.applyBatch(current, step)
+          : await this.applyPerPerson(current, step);
+    }
+    return current;
   }
 
-  private async enrichPerson(profileUrl: string): Promise<BuyPerson | undefined> {
-    const enrich = this.options.enrich;
-    if (!enrich) return undefined;
-    const bodyText = await this.paid(
-      enrich.route,
-      enrich.build(profileUrl),
-      enrich.maxAmountUsd,
-      `Buy route — enrich ${profileUrl}`,
-    );
-    return parseEnrichedPerson(bodyText);
+  /** One paid enrich call per person, for the people still missing an email. */
+  private async applyPerPerson(people: BuyPerson[], step: VaultEnrichStep): Promise<BuyPerson[]> {
+    if (!step.build) return people;
+    const out = [...people];
+    for (let i = 0; i < out.length; i++) {
+      const person = out[i]!;
+      if (!person.linkedinUrl || person.email) continue;
+      try {
+        const bodyText = await this.paid(
+          step.route,
+          step.build(person.linkedinUrl),
+          step.maxAmountUsd,
+          `Buy route — enrich ${person.linkedinUrl}`,
+        );
+        out[i] = mergePerson(person, parseEnrichedPerson(bodyText));
+      } catch {
+        // One person's enrichment failing must not lose the search result, and must
+        // not lose the money already spent on the search. Keep the search fields;
+        // the next enrich step may still fill them.
+      }
+    }
+    return out;
+  }
+
+  /** One paid call per batch of profile URLs, for the people still missing an email. */
+  private async applyBatch(people: BuyPerson[], step: VaultEnrichStep): Promise<BuyPerson[]> {
+    if (!step.buildBatch) return people;
+    const size = step.batchSize ?? 1;
+    const out = [...people];
+    const targets = out
+      .map((person, index) => ({ person, index }))
+      .filter(({ person }) => person.linkedinUrl && !person.email);
+    for (let i = 0; i < targets.length; i += size) {
+      const group = targets.slice(i, i + size);
+      const urls = group.map(({ person }) => person.linkedinUrl!);
+      try {
+        const bodyText = await this.paid(
+          step.route,
+          step.buildBatch(urls),
+          step.maxAmountUsd,
+          `Buy route — batch enrich ${urls.length} profile(s)`,
+        );
+        const results = parseEnrichedPeople(bodyText);
+        group.forEach(({ person, index }, j) => {
+          const byUrl = person.linkedinUrl
+            ? results.find((r) => r.linkedinUrl && normalizeUrl(r.linkedinUrl) === normalizeUrl(person.linkedinUrl!))
+            : undefined;
+          const match = byUrl ?? results[j];
+          if (match) out[index] = mergePerson(person, match);
+        });
+      } catch {
+        // Keep the search fields for this batch; the run continues.
+      }
+    }
+    return out;
   }
 
   /** Pay one Buy route from the vault's agent wallet and return its body. */
@@ -150,6 +227,36 @@ export class VaultPaidPeopleFinder implements PeopleFinder {
     });
     return receipt.body;
   }
+}
+
+/** A URL key for matching a batch's results back to the people that asked for them. */
+function normalizeUrl(url: string): string {
+  return url.trim().toLowerCase().replace(/\/+$/, '');
+}
+
+/** Keep the search fields when an enrich result leaves a field empty. */
+export function mergePerson(base: BuyPerson, extra: BuyPerson | undefined): BuyPerson {
+  if (!extra) return base;
+  const out: BuyPerson = { ...base };
+  if (extra.name && extra.name !== 'unknown') out.name = extra.name;
+  if (extra.title) out.title = extra.title;
+  if (extra.linkedinUrl) out.linkedinUrl = extra.linkedinUrl;
+  if (extra.company) out.company = extra.company;
+  if (extra.location) out.location = extra.location;
+  if (extra.email) out.email = extra.email;
+  return out;
+}
+
+/**
+ * Prefer the people whose company matches the target. A keyword search route can
+ * return people at other companies; this keeps the right ones. If none match, the
+ * whole list is kept, because a partial answer beats an empty one.
+ */
+export function preferCompany(people: BuyPerson[], company: string): BuyPerson[] {
+  const target = company.trim().toLowerCase();
+  if (!target) return people;
+  const matched = people.filter((p) => (p.company ?? '').toLowerCase().includes(target));
+  return matched.length > 0 ? matched : people;
 }
 
 /** Map a Buy person to the crew's contact shape. */

@@ -76,8 +76,12 @@ The finder degrades in a defined order, so judging never depends on one vendor:
 1. **Buy's hosted paid routes, through the vault** — the real path. A paid search
    (`ploid-linkedin-search`), then a paid enrich per person
    (`contactout-v1-linkedin-enrich-work-email`, or the cheaper `clay-enrichment-person`).
-   Set `BUY_PEOPLE_ENRICH=off` to skip the enrich step, or point
-   `BUY_PEOPLE_SEARCH_ROUTE` / `BUY_PEOPLE_ENRICH_ROUTE` at another Buy route.
+   Each step holds a second vendor route, on by default: the **Apify keyword search**
+   when the first search finds no people, and the **batched Apify profile enricher**
+   (up to 10 profiles in one paid call) for the emails the first enrich missed. Set
+   `BUY_PEOPLE_ENRICH=off` to skip the enrich step, or point
+   `BUY_PEOPLE_SEARCH_ROUTE` / `BUY_PEOPLE_ENRICH_ROUTE` (and their `_FALLBACK_`
+   twins) at other Buy routes.
 2. **`HUNTER_API_KEY`** (or `DATA_VENDOR_API_KEY` with `DATA_VENDOR_PROVIDER`) —
    used only when `BUY_PEOPLE=off`. The default is **Hunter.io** Domain Search,
    which returns the people found at a domain with a role and often an email and a

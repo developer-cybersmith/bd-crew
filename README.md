@@ -46,6 +46,13 @@ routes (read from `GET https://gateway.usebuy.ai/v1/catalog`), in two paid steps
 | Search | `monid.linkedin.ploid.linkedin-search` | company + ICP roles → people | $0.023 / $0.103 / $0.203 (1 / 5 / 10 results) |
 | Enrich | `monid.linkedin.contactout.v1-linkedin-enrich-work-email` | profile URL → profile + work email | $0.523 per call |
 | Enrich (cheaper) | `monid.linkedin.clay.enrichment-person` | profile URL or email → profile + history | $0.067 per call |
+| Search (fallback) | `monid.linkedin.apify.harvestapi-linkedin-profile-search-by-services` | keyword (roles + company) → profiles | $0.023 / $0.103 / $0.203 |
+| Enrich (fallback) | `monid.linkedin.apify.dev-fusion-linkedin-profile-scraper` | up to 10 profile URLs → profiles + emails | $0.023 / $0.103 / $0.203 per batch |
+
+Each step holds a **second vendor route**. The fallback search runs only when the
+first finds no people or fails; the fallback enrich fills the emails the first
+enrich missed, and one batched call covers up to 10 people — far cheaper. So one
+vendor outage does not lose the run.
 
 Each call is an HTTP 402 the vault wallet answers. An unpaid request returns the
 402 and **no data** (reproduce: `curl -s -o /dev/null -w '%{http_code}' -X POST
@@ -53,7 +60,7 @@ https://gateway.usebuy.ai/v1/social/linkedin/tools/ploid-linkedin-search` → `4
 `monid.linkedin.apify.harvestapi-linkedin-company-employees` would do it in one
 call but Buy lists it as unavailable, so the crew does not depend on it.
 `src/integrations/buy/routes.ts` holds the route specs and the pure body builders;
-`src/agents/people_finder/vault_data.ts` runs the two steps.
+`src/agents/people_finder/vault_data.ts` runs the steps.
 
 ## The crew
 

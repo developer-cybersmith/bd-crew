@@ -38,6 +38,18 @@ export const BUY_ROUTES = {
   contactoutWorkEmail: `${BUY_GATEWAY}/v1/social/linkedin/tools/contactout-v1-linkedin-enrich-work-email`,
   /** A person's profile, title and work history from a URL or email. $0.067 per call. */
   clayPerson: `${BUY_GATEWAY}/v1/social/linkedin/tools/clay-enrichment-person`,
+  /**
+   * A keyword profile search (services, roles, names). $0.023–$0.203 by maxResults.
+   * The fallback search when the company-filtered ploid search is unavailable; the
+   * crew then prefers the ICP roles client-side.
+   */
+  apifyProfileSearch: `${BUY_GATEWAY}/v1/social/linkedin/tools/apify-harvestapi-linkedin-profile-search-by-services`,
+  /**
+   * A batched profile enricher: up to 10 profile URLs in one paid call, with
+   * discovered emails. $0.023–$0.203 by maxResults. A far cheaper enrich than one
+   * paid call per person, and the fallback when ContactOut is unavailable.
+   */
+  apifyProfileEnricher: `${BUY_GATEWAY}/v1/social/linkedin/tools/apify-dev-fusion-linkedin-profile-scraper`,
   /** Company employees with title filters. Ideal, but Buy lists it as unavailable. */
   companyEmployees: `${BUY_GATEWAY}/v1/social/linkedin/tools/apify-harvestapi-linkedin-company-employees`,
 } as const;
@@ -54,10 +66,20 @@ export function searchTier(wanted: number): { maxResults: number; usd: string } 
   return SEARCH_TIERS.find((t) => wanted <= t.maxResults) ?? SEARCH_TIERS[SEARCH_TIERS.length - 1]!;
 }
 
-/** The exact per-call price of an enrich route, for the payment cap. */
-export function enrichPriceUsd(route: string): string {
+/**
+ * The exact per-call price of an enrich route, for the payment cap.
+ * A per-call route (ContactOut, Clay) is flat; a batched route (Apify) is priced
+ * by its result bundle, so its price follows the batch size.
+ */
+export function enrichPriceUsd(route: string, batchSize = 1): string {
   if (route === BUY_ROUTES.clayPerson) return '0.067';
+  if (route === BUY_ROUTES.apifyProfileEnricher) return searchTier(batchSize).usd;
   return '0.523';
+}
+
+/** The most profiles a batched enrich route accepts in one paid call. */
+export function enrichBatchSize(route: string): number {
+  return route === BUY_ROUTES.apifyProfileEnricher ? searchTier(10).maxResults : 1;
 }
 
 // ── Request builders (pure) ───────────────────────────────────────────────────
@@ -93,6 +115,34 @@ export function clayPersonBody(urlOrEmail: string): { body: Record<string, unkno
 /** The request body for the LinkedIn company route: resolve a company by name. */
 export function linkedinCompanyQuery(company: string): { queryParams: Record<string, unknown> } {
   return { queryParams: { search: company } };
+}
+
+/**
+ * The request body for the Apify profile search — the fallback when the
+ * company-filtered ploid search is unavailable. Schema:
+ * `{ body: { search, locations? }, maxResults }`. `search` is free text
+ * (role and/or company), so the caller keeps the ICP roles in the query and
+ * prefers the company match client-side.
+ */
+export function apifyProfileSearchBody(
+  query: string,
+  maxResults: number,
+  location?: string,
+): { body: { search: string; locations?: string[] }; maxResults: number } {
+  const body: { search: string; locations?: string[] } = { search: query.slice(0, 300) };
+  if (location) body.locations = [location];
+  return { body, maxResults: searchTier(maxResults).maxResults };
+}
+
+/**
+ * The request body for the Apify batched profile enricher — the fallback when
+ * ContactOut is unavailable, and far cheaper: up to 10 profile URLs in one paid
+ * call. Schema: `{ body: { profileUrls: string[] }, maxResults }`.
+ */
+export function apifyProfileEnricherBody(
+  profileUrls: string[],
+): { body: { profileUrls: string[] }; maxResults: number } {
+  return { body: { profileUrls }, maxResults: searchTier(profileUrls.length).maxResults };
 }
 
 // ── Response parsers (pure, tolerant) ─────────────────────────────────────────
@@ -235,4 +285,25 @@ export function parseEnrichedPerson(body?: string): BuyPerson | undefined {
     if (rows && rows[0]) return toBuyPerson(rows[0]);
   }
   return undefined;
+}
+
+/**
+ * Read every enriched person out of a batched enrich response body (the Apify
+ * profile enricher returns a list). Tolerant: an unknown shape yields an empty
+ * list, never an error.
+ */
+export function parseEnrichedPeople(body?: string): BuyPerson[] {
+  if (!body) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return [];
+  }
+  const rows = firstObjectArray(parsed);
+  if (rows) return rows.map(toBuyPerson);
+  if (parsed && typeof parsed === 'object' && looksLikePerson(parsed as Record<string, unknown>)) {
+    return [toBuyPerson(parsed as Record<string, unknown>)];
+  }
+  return [];
 }

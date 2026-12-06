@@ -23,6 +23,15 @@ Vault vaulted login** (no credential enters this process) and gets a non-secret
 session handle. The crew refuses to buy without it. The vault wallet is the only
 payer, so remove the vault and the 402 is never settled: no vault, no data.
 
+### A second vendor per step
+
+Each step holds a second live route, so one vendor being down does not lose the
+run. The fallback search is the Apify keyword search (the crew adds the company to
+the query and prefers the matching rows). The fallback enrich is the Apify batched
+profile enricher, which takes up to 10 profile URLs in one paid call and fills the
+emails the first enrich route missed, far more cheaply than one call each. Both are
+on by default; see the env table below.
+
 `monid.linkedin.apify.harvestapi-linkedin-company-employees` would do the whole job
 in one call (company → employees with title filters) but Buy lists it as
 unavailable, so the crew does not depend on it.
