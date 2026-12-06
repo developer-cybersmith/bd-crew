@@ -60,10 +60,12 @@ Create with `loops project create`, then `loops project update` as assets land.
 - **Agent Vault: Online & Onchain Checkouts track details** (`--answer "Agent Vault: Online & Onchain Checkouts track details=..."`):
 
   ```
-  Website used through Agent Vault: <vendor dashboard host>
+  Website used through Agent Vault: https://contactout.com (a regular website with a sign-in; this is the URL submitted for the track)
   Vaulted login: credentials substituted inside the vault; the crew holds only mock tokens.
-  Data routes: Buy x402 — ploid-linkedin-search (people), contactout work-email (enrich).
-  Agent-wallet payments: <hash>, <hash> (search + enrich)
+  Data routes: Buy x402 — ploid-linkedin-search (people), contactout work-email (enrich);
+    second vendor per step: apify search + batched apify enricher (run only on a miss).
+  Agent-wallet payments (each labelled with its vendor in the run log and evidence row):
+    <hash> (search via ploid), <hash> (enrich via contactout)
   Spending rule set: <card cap / merchant allowlist / approve-every-purchase>
   ```
 - **Public X post** (`--answer "Public X post=<url>"`): `TODO` — required for the Agent Vault + Self tracks; tag `@selfxyz` and `@Celo`.

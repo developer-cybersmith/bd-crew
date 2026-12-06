@@ -25,6 +25,7 @@ import {
   parseEnrichedPeople,
   parseEnrichedPerson,
   parsePeopleSearch,
+  routeVendor,
   searchTier,
 } from '../src/integrations/buy/routes.ts';
 import { settlementEntry } from '../src/integrations/x402/seller.ts';
@@ -290,7 +291,7 @@ test('the batched enrich parser reads a list of enriched people', () => {
 
 test('the finder falls through to a second vendor when the first route fails', async () => {
   const vault = new MockAgentVault();
-  const purchases: Array<{ what: string; amountUsd: number; url: string }> = [];
+  const purchases: Array<{ what: string; amountUsd: number; url: string; vendor: string; phase: string; fallback: boolean }> = [];
   const session = await vault.vaultedLogin({ siteUrl: 'https://gateway.usebuy.ai', loginId: 'data-vendor' });
 
   // The primary search and primary enrich routes return a body the mock does not
@@ -332,6 +333,23 @@ test('the finder falls through to a second vendor when the first route fails', a
   assert.equal(purchases[0]?.url, BUY_ROUTES.apifyProfileSearch);
   assert.equal(purchases[1]?.url, BUY_ROUTES.apifyProfileEnricher);
   assert.equal(purchases[1]?.amountUsd, 0.203);
+  // Each purchase names the vendor, the paid step and whether it was the fallback,
+  // so a transcript can show which vendor served each step.
+  assert.equal(purchases[0]?.vendor, 'apify');
+  assert.equal(purchases[0]?.phase, 'search');
+  assert.equal(purchases[0]?.fallback, true);
+  assert.equal(purchases[1]?.vendor, 'apify');
+  assert.equal(purchases[1]?.phase, 'enrich');
+  assert.equal(purchases[1]?.fallback, true);
+});
+
+test('routeVendor names the vendor behind a Buy route', () => {
+  assert.equal(routeVendor(BUY_ROUTES.linkedinSearch), 'ploid');
+  assert.equal(routeVendor(BUY_ROUTES.contactoutWorkEmail), 'contactout');
+  assert.equal(routeVendor(BUY_ROUTES.clayPerson), 'clay');
+  assert.equal(routeVendor(BUY_ROUTES.apifyProfileEnricher), 'apify');
+  // An unknown route still yields the route's own leading id segment, not a crash.
+  assert.equal(routeVendor('https://gateway.usebuy.ai/v1/x/tools/mystery-tool'), 'mystery');
 });
 
 test('parseContacts reads both shapes and refuses junk', () => {

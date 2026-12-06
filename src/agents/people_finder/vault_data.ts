@@ -2,9 +2,9 @@
  * The vault-paid people finder — employee enrichment over real Buy routes.
  *
  * The crew finds people the same way a paid data vendor serves them: it buys the
- * data from Buy's x402 routes, and only the Agent Vault agent wallet can pay. The
- * crew holds no funds, no card and no key, so the payment gate is the vault itself:
- * remove the vault and the 402 is never settled, so the route returns nothing.
+ * data from Buy's x402 routes. The crew holds no funds, card or key, so it cannot
+ * settle a 402 without the Agent Vault: remove the vault and the route returns
+ * nothing.
  *
  * Two paid steps (see `src/integrations/buy/routes.ts` for the route schemas):
  *
@@ -22,9 +22,9 @@
  * without a live vault session handle, so a run with no vault cannot reach the
  * data at all.
  */
-import { ConfigError, ExternalError } from '../../lib/errors.ts';
+import { ConfigError, ExternalError, PolicyError } from '../../lib/errors.ts';
 import type { AgentVault } from '../../integrations/agentvault/client.ts';
-import { parseEnrichedPeople, parseEnrichedPerson, parsePeopleSearch, type BuyPerson } from '../../integrations/buy/routes.ts';
+import { parseEnrichedPeople, parseEnrichedPerson, parsePeopleSearch, routeVendor, type BuyPerson } from '../../integrations/buy/routes.ts';
 import type { Contact, PeopleFinder } from './vendor.ts';
 
 export interface VaultDataPurchase {
@@ -32,6 +32,12 @@ export interface VaultDataPurchase {
   amountUsd: number;
   txHash?: string;
   url: string;
+  /** The underlying vendor that served the route (`ploid`, `contactout`, …). */
+  vendor: string;
+  /** Which paid step this call belongs to. */
+  phase: 'search' | 'enrich';
+  /** True when this call used the second vendor route, not the primary one. */
+  fallback: boolean;
 }
 
 /** The paid search step: a company and roles in, people out. */
@@ -43,6 +49,8 @@ export interface VaultSearchStep {
   maxResults: number;
   /** Build the paid request body for the search route. Pure. */
   build: (company: string, roles: string[]) => unknown;
+  /** True when this is the second vendor route, run only after the first yields no people. */
+  fallback?: boolean;
 }
 
 /** The paid enrich step: one call per person, or one call per batch of people. */
@@ -60,6 +68,8 @@ export interface VaultEnrichStep {
   buildBatch?: (profileUrls: string[]) => unknown;
   /** The most profiles one paid call may include (batched routes only). */
   batchSize?: number;
+  /** True when this is the second vendor route, run only for the people the first missed. */
+  fallback?: boolean;
 }
 
 export interface VaultDataOptions {
@@ -113,19 +123,26 @@ export class VaultPaidPeopleFinder implements PeopleFinder {
       (s): s is VaultSearchStep => Boolean(s),
     );
     let lastError: unknown;
+    let index = 0;
     for (const step of steps) {
       try {
         const bodyText = await this.paid(
           step.route,
           step.build(company, roles),
           step.maxAmountUsd,
-          `Buy route — people search at ${company} (up to ${step.maxResults})`,
+          `Buy route — people search at ${company} via ${routeVendor(step.route)} (up to ${step.maxResults})`,
+          'search',
+          index > 0 || (step.fallback ?? false),
         );
         const people = parsePeopleSearch(bodyText);
         if (people.length > 0) return preferCompany(people, company);
       } catch (err) {
+        // A local budget/limit refusal is not a vendor miss: stop the run, do not
+        // fall through to the second vendor route (that would hide the refusal).
+        if (err instanceof PolicyError) throw err;
         lastError = err; // try the next search route
       }
+      index += 1;
     }
     if (lastError) throw lastError;
     return [];
@@ -137,18 +154,21 @@ export class VaultPaidPeopleFinder implements PeopleFinder {
       (s): s is VaultEnrichStep => Boolean(s),
     );
     let current = people;
+    let index = 0;
     for (const step of steps) {
       if (!current.some((p) => p.linkedinUrl && !p.email)) break;
+      const fallback = index > 0 || (step.fallback ?? false);
       current =
         step.buildBatch && (step.batchSize ?? 1) > 1
-          ? await this.applyBatch(current, step)
-          : await this.applyPerPerson(current, step);
+          ? await this.applyBatch(current, step, fallback)
+          : await this.applyPerPerson(current, step, fallback);
+      index += 1;
     }
     return current;
   }
 
   /** One paid enrich call per person, for the people still missing an email. */
-  private async applyPerPerson(people: BuyPerson[], step: VaultEnrichStep): Promise<BuyPerson[]> {
+  private async applyPerPerson(people: BuyPerson[], step: VaultEnrichStep, fallback: boolean): Promise<BuyPerson[]> {
     if (!step.build) return people;
     const out = [...people];
     for (let i = 0; i < out.length; i++) {
@@ -159,10 +179,13 @@ export class VaultPaidPeopleFinder implements PeopleFinder {
           step.route,
           step.build(person.linkedinUrl),
           step.maxAmountUsd,
-          `Buy route — enrich ${person.linkedinUrl}`,
+          `Buy route — enrich ${person.linkedinUrl} via ${routeVendor(step.route)}`,
+          'enrich',
+          fallback,
         );
         out[i] = mergePerson(person, parseEnrichedPerson(bodyText));
-      } catch {
+      } catch (err) {
+        if (err instanceof PolicyError) throw err; // a local limit stops the run
         // One person's enrichment failing must not lose the search result, and must
         // not lose the money already spent on the search. Keep the search fields;
         // the next enrich step may still fill them.
@@ -172,7 +195,7 @@ export class VaultPaidPeopleFinder implements PeopleFinder {
   }
 
   /** One paid call per batch of profile URLs, for the people still missing an email. */
-  private async applyBatch(people: BuyPerson[], step: VaultEnrichStep): Promise<BuyPerson[]> {
+  private async applyBatch(people: BuyPerson[], step: VaultEnrichStep, fallback: boolean): Promise<BuyPerson[]> {
     if (!step.buildBatch) return people;
     const size = step.batchSize ?? 1;
     const out = [...people];
@@ -187,7 +210,9 @@ export class VaultPaidPeopleFinder implements PeopleFinder {
           step.route,
           step.buildBatch(urls),
           step.maxAmountUsd,
-          `Buy route — batch enrich ${urls.length} profile(s)`,
+          `Buy route — batch enrich ${urls.length} profile(s) via ${routeVendor(step.route)}`,
+          'enrich',
+          fallback,
         );
         const results = parseEnrichedPeople(bodyText);
         group.forEach(({ person, index }, j) => {
@@ -197,7 +222,8 @@ export class VaultPaidPeopleFinder implements PeopleFinder {
           const match = byUrl ?? results[j];
           if (match) out[index] = mergePerson(person, match);
         });
-      } catch {
+      } catch (err) {
+        if (err instanceof PolicyError) throw err; // a local limit stops the run
         // Keep the search fields for this batch; the run continues.
       }
     }
@@ -205,7 +231,14 @@ export class VaultPaidPeopleFinder implements PeopleFinder {
   }
 
   /** Pay one Buy route from the vault's agent wallet and return its body. */
-  private async paid(url: string, body: unknown, maxAmountUsd: string, what: string): Promise<string | undefined> {
+  private async paid(
+    url: string,
+    body: unknown,
+    maxAmountUsd: string,
+    what: string,
+    phase: 'search' | 'enrich',
+    fallback = false,
+  ): Promise<string | undefined> {
     const receipt = await this.vault.pay({
       url,
       method: 'POST',
@@ -224,6 +257,9 @@ export class VaultPaidPeopleFinder implements PeopleFinder {
       amountUsd: Number(receipt.amount ?? maxAmountUsd),
       ...(receipt.txHash ? { txHash: receipt.txHash } : {}),
       url,
+      vendor: routeVendor(url),
+      phase,
+      fallback,
     });
     return receipt.body;
   }

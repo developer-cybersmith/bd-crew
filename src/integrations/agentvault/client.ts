@@ -38,7 +38,7 @@ export interface VaultLoginSummary {
 }
 
 export interface LoginRequest {
-  /** The page to sign in on, e.g. the vendor dashboard or Buy's gateway. */
+  /** The page to sign in on: the vendor's regular website, e.g. https://contactout.com. */
   siteUrl: string;
   /** The vault login handle, e.g. "data-vendor". Falls back to the only match. */
   loginId: string;

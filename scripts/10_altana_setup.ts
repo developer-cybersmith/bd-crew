@@ -37,6 +37,11 @@ import {
 
 const log = new Logger('altana-setup');
 
+/** JSON with BigInt rendered as a string: the SDK returns wei amounts as BigInt. */
+function stringify(value: unknown): string {
+  return JSON.stringify(value, (_key, v) => (typeof v === 'bigint' ? v.toString() : v), 2);
+}
+
 function hasFlag(name: string): boolean {
   return process.argv.includes(`--${name}`);
 }
@@ -66,7 +71,7 @@ async function revoke(): Promise<void> {
   const result = await client.revokeSession({ wallet: { address: live.wallet }, signer: await ownerSigner(), session: live.session });
   log.info('session revoked', { status: result.status, keyId: result.keyId, txHash: result.transactionHash });
   if (result.status !== 'revoked') {
-    process.stderr.write(`${JSON.stringify(result.legs, null, 2)}\n`);
+    process.stderr.write(`${stringify(result.legs)}\n`);
     process.exitCode = 1;
     return;
   }
@@ -110,7 +115,7 @@ async function main(): Promise<void> {
       permissions: { calls: allowlist.map((to) => ({ to })) },
       expiry: Math.floor(expiresAt.getTime() / 1000),
     });
-    process.stdout.write(`${JSON.stringify(quote, null, 2)}\n`);
+    process.stdout.write(`${stringify(quote)}\n`);
     return;
   }
 
@@ -126,7 +131,7 @@ async function main(): Promise<void> {
   });
 
   if (grant.status !== 'granted') {
-    process.stderr.write(`${JSON.stringify(grant.legs, null, 2)}\n`);
+    process.stderr.write(`${stringify(grant.legs)}\n`);
     log.error('grant failed — the wallet may need funding for relay fees', { address });
     process.exitCode = 1;
     return;
@@ -152,11 +157,7 @@ async function main(): Promise<void> {
     note: `keyHash ${grant.keyHash}; cap $${spendCapUsd}/${token.symbol}/day; expires ${expiresAt.toISOString()}`,
   });
   process.stdout.write(
-    `${JSON.stringify(
-      { wallet: address, keyId: grant.keyId, sessionFile: path, walletExplorer: explorerAddress(net, address) },
-      null,
-      2,
-    )}\n`,
+    `${stringify({ wallet: address, keyId: grant.keyId, sessionFile: path, walletExplorer: explorerAddress(net, address) })}\n`,
   );
   log.info('next: fund the wallet with a little USDC for relay fees, then run the cohort', {
     sessionFile: sessionFilePath(),

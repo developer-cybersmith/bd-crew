@@ -5,14 +5,32 @@ does the person-level contact data come from, and on what basis?
 
 ## What the crew does, and does not
 
-- It **buys** person-level contact data per company from a **commercial data
+- It **buys** person-level contact data per company from a **licensing data
   vendor** over the vendor's own paid, authenticated API. The default path buys
-  from **Buy's hosted vendor routes** — Ploid (people search), ContactOut and Clay
-  (person enrichment) — each of which is a paid HTTP 402 that the Agent Vault
-  wallet settles.
-- It **never scrapes** a site, and it **never** reads a page it is not entitled to
-  read. There is no bulk scraping path anywhere in the code.
+  from **Buy's hosted vendor routes** — **Ploid** (people search), and
+  **ContactOut** or **Clay** (person enrichment) — each of which is a paid HTTP
+  402 that the Agent Vault agent wallet settles. A second vendor route per step
+  (**Apify**) runs only on a miss, and **Hunter.io** is the direct-key fallback.
+- The crew **never scrapes**. It holds no browser that reads a page, and there is
+  no bulk harvesting path anywhere in the code. Every record comes from a vendor
+  that licenses the data and answers a paid API call. Ploid, ContactOut and Clay
+  derive their records from LinkedIn profile data they collect and licence under
+  their own terms; the crew is a **downstream recipient** of what those vendors
+  already hold — it does not fetch, parse or store a LinkedIn page itself.
 - It **never sends** outreach. Drafts land in a human review queue; a person sends.
+
+## The vendors, named
+
+| Vendor | Step | What it returns | Why it is lawful to buy |
+|---|---|---|---|
+| **Ploid** (`ploid-linkedin-search`) | people search | People at a company, filtered by role | Ploid licenses professional-profile data and sells per-query search |
+| **ContactOut** (`contactout-v1-linkedin-enrich-work-email`) | work-email enrich | A work email for a public professional profile | ContactOut publishes the work email it holds under its own terms |
+| **Clay** (`clay-enrichment-person`) | person enrich | Profile fields and a work email | Clay enriches from licensed sources under its own terms |
+| **Apify** (`apify-harvestapi-…`, `apify-dev-fusion-…`) | search/enrich fallback | Keyword search and batched profile enrichment | Apify is a commercial data-automation marketplace; each actor is a paid, licensed service |
+| **Hunter.io** (Domain Search) | direct-key fallback | People and emails at a domain | Hunter licenses and publishes business email from its own crawl |
+
+None of these is a scraped output owned by the crew. The crew calls a published,
+paid endpoint and receives what the vendor chose to sell.
 
 ## Lawful basis
 
@@ -50,13 +68,16 @@ The crew's own duties:
 
 Two things gate the data, and the **Agent Vault** owns both:
 
-1. **The login.** The crew signs in to the vendor's dashboard through Agent Vault,
-   which substitutes the account's real credentials inside its own proxy — the crew
-   holds no password and no TOTP. The vault returns a non-secret session handle, and
-   the crew refuses to buy without it.
-2. **The payment.** Each Buy route is a paid HTTP 402. Only the Agent Vault agent
-   wallet can settle it; the crew holds no funds, card or key. An unpaid request
-   returns the 402 and no data.
+1. **The login.** The crew signs in to the vendor's **regular website** through
+   Agent Vault, which substitutes the account's real credentials inside its own
+   proxy — the crew holds no password and no TOTP. The vault returns a non-secret
+   session handle, and the crew refuses to buy without it. This sign-in on a
+   regular website is what the entry submits for the Agent Vault track.
+2. **The payment.** Each Buy route is a paid HTTP 402. The crew holds no funds,
+   card or key, so it **cannot settle the 402 without the vault**: with no vault
+   the data is never served, and an unpaid request returns the 402 and no data.
+   (This says the crew cannot pay on its own; it is not a claim that no other
+   party could.)
 
 So the crew reaches only data it has paid for, on an account the operator licensed.
 No code path can pull data the account did not buy.

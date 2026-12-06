@@ -269,4 +269,4 @@ npm run altana:setup -- --revoke
 | `BUY_PEOPLE`, `BUY_PEOPLE_*`, `AGENT_VAULT_DATA_TOKEN` | Step 3b, Buy's routes (defaults work) |
 | `X402_API_KEY`, `SELLER_PAY_TO` | Step 4, x402.celo.org |
 | `HUNTER_API_KEY` (or `DATA_VENDOR_API_KEY`) | Step 3c, the fallback when `BUY_PEOPLE=off` |
-| `DATA_VENDOR_SITE_URL`, `DATA_VENDOR_LOGIN_ID` | Step 3, the vault login handle for the vendor dashboard |
+| `DATA_VENDOR_SITE_URL`, `DATA_VENDOR_LOGIN_ID` | Step 3, the vault login handle for the vendor's regular website (default `https://contactout.com`) |

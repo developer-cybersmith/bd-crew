@@ -23,7 +23,7 @@
  * with no secrets it uses the offline session + mock vault; with them, the same
  * flow spends on-chain under the Altana session key.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadEnv, number, optional } from '../src/lib/env.ts';
 import { Logger } from '../src/lib/log.ts';
@@ -32,6 +32,7 @@ import { managerFromEnv, type CohortReport, type RunCohortOptions } from '../src
 
 const log = new Logger('demo');
 const QUEUE = '.state/demo_review_queue.jsonl';
+const BUDGET = '.state/demo_budget.json';
 
 function flagValue(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -105,11 +106,15 @@ function transcript(report: CohortReport, approvedId: string | undefined, reject
 async function main(): Promise<void> {
   loadEnv();
 
-  // A clean, self-contained review queue so the transcript stands alone.
+  // A clean, self-contained review queue and budget ledger, so the transcript
+  // stands alone and a rehearsal is repeatable (the budget guard would otherwise
+  // carry this run's spends into the next one).
   const queuePath = resolve(process.cwd(), QUEUE);
   mkdirSync(resolve(process.cwd(), '.state'), { recursive: true });
   writeFileSync(queuePath, '', 'utf8');
   process.env.REVIEW_QUEUE_FILE = QUEUE;
+  process.env.BUDGET_FILE = BUDGET;
+  rmSync(resolve(process.cwd(), BUDGET), { force: true });
 
   // The employee-enrichment path runs on Buy's real x402 routes by default (the
   // offline mock vault answers the same shapes). `--no-vault-data` turns it off so

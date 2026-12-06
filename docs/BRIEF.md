@@ -21,7 +21,7 @@ Supersedes v1 scope (withdrawn). RULE: no employer branding anywhere in this ent
 1. **Client pays the crew over x402** (seller endpoint, USA₮/USDC on Celo mainnet) to commission the cohort build. MANAGER accepts the job + budget.
 2. **MANAGER** operates from an **Altana smart wallet** under a session key Ravi granted: $25 cap, allowlist = x402 facilitator + stablecoin contracts, 48h expiry, one-tx revocation.
 3. **ENRICHMENT** scores neobank/card-processor candidates against the ICP-fit gate (signals: digital-first card product, high support-call exposure, hiring support/collections roles, funding stage) — paying per-request over **x402** for inference/data via the buy marketplace, inside the cap.
-4. The crew needs person-level contact data → **MANAGER signs into the data vendor's dashboard through an Agent Vault vaulted login** (mock tokens in; real email/password/TOTP substituted inside the vault). The login returns a non-secret session handle, and the crew refuses to buy without it.
+4. The crew needs person-level contact data → **MANAGER signs in to the data vendor's regular website through an Agent Vault vaulted login** (mock tokens in; real email/password/TOTP substituted inside the vault). This is the website the entry submits for the Agent Vault track. The login returns a non-secret session handle, and the crew refuses to buy without it.
 5. **PEOPLE FINDER** **buys employee data from Buy's real x402 routes with the Agent Vault agent wallet** (capped, merchant-allowlisted, kill-switchable; the crew holds no funds, card, key or password): a paid people search, then a paid enrich per person. No wallet → the 402 is never settled → no data.
 6. **MESSENGER** drafts personalized first touches into a review queue (nothing auto-sends). Ravi approves; one real outreach goes out (channel TBD — §11). Run closes with receipts: tagged mainnet txs, x402 settlements, checkout receipt, and the two kill moments — Vault kill switch + Altana revocation — on camera.
 
@@ -34,7 +34,7 @@ Supersedes v1 scope (withdrawn). RULE: no employer branding anywhere in this ent
 ## 2. Track mapping + judging weights
 
 **Agent Vault track** (integration 30% · innovation 30% · named user + real job 25% · real use 15%):
-- Integration depth = two Vault primitives chained (vaulted login → agent-wallet payment of Buy's real x402 data routes) + x402 onchain payment alongside (track requirement). Load-bearing: the crew holds no funds, card or key, so only the vault wallet can settle the 402; and the crew refuses to buy without the login.
+- Integration depth = two Vault primitives chained (vaulted login to a regular website → agent-wallet payment of Buy's real x402 data routes) + x402 onchain payment alongside (track requirement). Load-bearing: the crew holds no funds, card or key, so it cannot settle a 402 without the vault; and it refuses to buy without the login.
 - Innovation = the purchase fills the engine's own documented gap (contact data), not a toy checkout.
 - Named user = Ravi, real job = a real cohort delivered.
 
@@ -49,7 +49,7 @@ Supersedes v1 scope (withdrawn). RULE: no employer branding anywhere in this ent
 **ORDERING IS IRREVERSIBLE: all registrations + the attribution tag BEFORE the first transaction meant to count.**
 
 Shared (every entry):
-- [ ] (H1, Ravi) Agent Vault account: 1 card (cap $25, allowlist the data gateway `usebuy.ai`) + 1 login (the data-vendor dashboard)
+- [ ] (H1, Ravi) Agent Vault account: 1 card (cap $25, allowlist the data gateway `usebuy.ai`) + 1 login (the vendor's regular website, e.g. contactout.com — this is the URL submitted for the track)
 - [ ] (H1, Ravi) Altana wallet created; faucet CELO (code `PM2M4C`) + USD₮ (code `QXO4ND`, 3rd char is letter O)
 - [ ] (H1, Ravi) X402 seller API key at x402.celo.org (GitHub sign-in; 100 free mainnet settlement credits) — REQUIRED for the paid-job endpoint
 - [ ] (H1, Jayesh) ERC-8004 registration × 4 agents; ERC-8021 tag wired into tx-building code

@@ -4,10 +4,11 @@
  * The two sponsors' money rails are deliberately split, and each is the only way
  * its half of the flow can happen:
  *
- *   - Agent Vault (card rail): holds the data vendor's login AND its card. The
- *     crew signs in without holding the password and buys the contacts without
- *     holding the card. Remove it and there is no session handle and no card, so
- *     the vendor refuses the data — the vault is load-bearing for the data.
+ *   - Agent Vault (vault rail): it signs in to the data vendor's regular website
+ *     and holds the wallet that pays Buy's x402 data routes. The crew signs in
+ *     without holding the password and pays without holding funds, a card or a key.
+ *     Remove it and there is no session handle and no wallet: the crew cannot settle
+ *     the 402, so the data is never served.
  *   - Altana session (wallet rail): the on-chain spending authority. The account
  *     contract enforces its cap, allowlist and expiry on every transaction the
  *     Altana wallet signs (the x402 inference payments and any transfer). The
@@ -162,34 +163,37 @@ export class Manager {
     const qualified = scored.filter((s) => s.pass).sort((a, b) => b.fitScore - a.fitScore);
     this.log.info('scoring done', { scored: scored.length, qualified: qualified.length });
 
-    // Stage 4: the crew signs in to the data vendor's real site through Agent
-    // Vault. It fills mock tokens; the vault substitutes the real email, password
-    // and TOTP inside its own browser, so the crew holds none of them. The login
-    // returns a non-secret session handle, and the crew refuses to buy data
+    // Stage 4: the crew signs in to the data vendor's real website through Agent
+    // Vault — a regular website with a sign-in form, not an API host (the Agent
+    // Vault track requires acting on a regular website, and that website is the one
+    // submitted). It fills mock tokens; the vault substitutes the real email,
+    // password and TOTP inside its own browser, so the crew holds none of them. The
+    // login returns a non-secret session handle, and the crew refuses to buy data
     // without it, so a run with no vault session reaches no data.
     let vaultSession: { label: string; handle: string } | undefined;
     let openSession: Awaited<ReturnType<AgentVault['vaultedLogin']>> | undefined;
     if (qualified.length > 0) {
-      const siteUrl = optional('DATA_VENDOR_SITE_URL') ?? 'https://gateway.usebuy.ai';
+      const siteUrl = optional('DATA_VENDOR_SITE_URL') ?? 'https://contactout.com';
       openSession = await this.vault.vaultedLogin({
         siteUrl,
         loginId: optional('DATA_VENDOR_LOGIN_ID') ?? 'data-vendor',
       });
       vaultSession = { label: openSession.label, handle: openSession.handle };
+      const host = new URL(siteUrl).host;
       recordEvidence({
-        claim: 'Agent Vault vaulted login to the data vendor dashboard',
+        claim: `Agent Vault vaulted login on ${host}`,
         kind: 'agentvault-login',
         url: openSession.url(),
-        note: `login "${openSession.label}" — credentials substituted inside the vault; session ${openSession.handle} unlocks the paid data calls`,
+        note: `signed in to the regular website ${siteUrl}; login "${openSession.label}" — credentials substituted inside the vault; session ${openSession.handle} unlocks the paid data calls`,
       });
-      this.log.info('vaulted login complete', { label: openSession.label, session: openSession.handle });
+      this.log.info('vaulted login complete', { site: host, label: openSession.label, session: openSession.handle });
     }
 
-    // Stage 5: buy person-level contact data from Buy's real x402 routes. Only the
-    // Agent Vault agent wallet can settle the 402 — the crew holds no funds, card or
-    // key — so the vault is the payment gate: no vault, no settlement, no data. The
-    // search finds the people at the company; the enrich adds the work email. Every
-    // purchase is budget-checked and recorded as it happens.
+    // Stage 5: buy person-level contact data from Buy's real x402 routes. The crew
+    // holds no funds, card or key, so it cannot settle these 402s without the Agent
+    // Vault agent wallet: no vault, no payment, no data. The search finds the people
+    // at the company; the enrich adds the work email. Each step holds a second vendor
+    // route (used only on a miss), and every purchase is budget-checked and recorded.
     const finder =
       this.peopleOverride ??
       peopleFinderFromEnv(this.vault, {
@@ -200,6 +204,13 @@ export class Manager {
             this.budget.check(amountUsd, purchase.what);
             this.budget.commit(amountUsd, purchase.what, purchase.txHash);
           }
+          if (purchase.fallback) {
+            this.log.warn('fallback vendor route used', {
+              phase: purchase.phase,
+              vendor: purchase.vendor,
+              url: purchase.url,
+            });
+          }
           purchases.push(purchase);
           recordEvidence({
             claim: purchase.what,
@@ -207,8 +218,8 @@ export class Manager {
             ...(purchase.txHash ? { txHash: purchase.txHash } : {}),
             url: purchase.url,
             note: purchase.txHash
-              ? 'paid from the Agent Vault agent wallet; the crew holds no card, key or password'
-              : 'offline rehearsal: the mock vault sent no payment',
+              ? `${purchase.phase} via ${purchase.vendor}${purchase.fallback ? ' (fallback)' : ''}; paid from the Agent Vault agent wallet (the crew holds no card, key or password)`
+              : `offline rehearsal: the mock vault sent no payment (${purchase.phase} via ${purchase.vendor}${purchase.fallback ? ', fallback' : ''})`,
           });
         },
       });

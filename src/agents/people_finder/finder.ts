@@ -98,6 +98,7 @@ export function fallbackSearchStep(): VaultSearchStep | undefined {
     maxAmountUsd: tier.usd,
     maxResults: tier.maxResults,
     build: searchBodyFor(route, tier.maxResults),
+    fallback: true,
   };
 }
 
@@ -118,7 +119,7 @@ export function fallbackEnrichStep(): VaultEnrichStep | undefined {
   if ((optional('BUY_PEOPLE_ENRICH_FALLBACK') ?? 'on').toLowerCase() === 'off') return undefined;
   const route = optional('BUY_PEOPLE_ENRICH_FALLBACK_ROUTE') ?? BUY_ROUTES.apifyProfileEnricher;
   if (route === enrichRoute()) return undefined;
-  return enrichStepFor(route, optional('AGENT_VAULT_ENRICH_FALLBACK_MAX_USD'));
+  return { ...enrichStepFor(route, optional('AGENT_VAULT_ENRICH_FALLBACK_MAX_USD')), fallback: true };
 }
 
 /** Build a search step's body builder for the chosen route. */

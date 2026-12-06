@@ -82,6 +82,27 @@ export function enrichBatchSize(route: string): number {
   return route === BUY_ROUTES.apifyProfileEnricher ? searchTier(10).maxResults : 1;
 }
 
+/**
+ * The underlying vendor that serves a Buy route, for the run log and the
+ * evidence row. Buy's route ids carry it (`ploid-…`, `contactout-…`, `clay-…`,
+ * `apify-…`), so a step can name which vendor answered it — important when a
+ * fallback route runs instead of the primary one.
+ */
+export function routeVendor(route: string): string {
+  const known: Array<[string, string]> = [
+    [BUY_ROUTES.linkedinSearch, 'ploid'],
+    [BUY_ROUTES.linkedinCompany, 'ploid'],
+    [BUY_ROUTES.contactoutWorkEmail, 'contactout'],
+    [BUY_ROUTES.clayPerson, 'clay'],
+    [BUY_ROUTES.apifyProfileSearch, 'apify'],
+    [BUY_ROUTES.apifyProfileEnricher, 'apify'],
+    [BUY_ROUTES.companyEmployees, 'apify'],
+  ];
+  for (const [url, vendor] of known) if (route === url) return vendor;
+  const last = route.split('/').filter(Boolean).pop() ?? route;
+  return last.split('-')[0] || 'vendor';
+}
+
 // ── Request builders (pure) ───────────────────────────────────────────────────
 
 /**

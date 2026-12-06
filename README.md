@@ -12,9 +12,10 @@ It is itself open for business: clients commission a cohort by paying over **x40
      email/password/TOTP substituted by the vault), which returns a non-secret
      session handle, and
   2. an **agent-wallet payment** of the contact data from Buy's real x402 routes.
-  The crew holds no funds, no card and no key, so only the vault wallet can settle
-  the 402: remove the vault and the data is never served. The crew also refuses to
-  buy without a live vault session.
+  The crew holds no funds, no card and no key, so it **cannot settle a 402 without
+  the vault**: remove the vault and the data is never served. (This says the crew
+  cannot pay on its own; it is not a claim that no other party could.) The crew also
+  refuses to buy without a live vault session.
 - **Altana** — the crew's on-chain spending authority: a session-key wallet with an
   on-chain spend cap, a call allowlist and an expiry. The cap is enforced on-chain
   for every transaction the Altana wallet signs (the x402 inference payments and
