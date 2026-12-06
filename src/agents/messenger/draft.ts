@@ -6,6 +6,7 @@
  */
 import { appendFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { keccak256, toHex } from 'viem';
 import type { Contact } from '../people_finder/proxycurl.ts';
 import type { ScoredCompany } from '../enrichment/score.ts';
 
@@ -38,7 +39,7 @@ export function composeDraft(contact: Contact, scored: ScoredCompany): Draft {
     '— the BD Crew (on behalf of the operator)',
   ].join('\n');
   return {
-    draftId: `draft_${Buffer.from(`${contact.domain}:${contact.name}`).toString('base64url').slice(0, 12)}`,
+    draftId: `draft_${keccak256(toHex(`${contact.domain}:${contact.name}`)).slice(2, 18)}`,
     to: contact,
     subject,
     body,

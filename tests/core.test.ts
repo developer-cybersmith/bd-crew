@@ -11,6 +11,7 @@ import { toBaseUnits, NETWORKS, TOKENS, resolveToken } from '../src/lib/network.
 import { LocalSession } from '../src/integrations/altana/session.ts';
 import { guard, extractPriceUsd } from '../src/integrations/x402/buyer.ts';
 import { MockAgentVault } from '../src/integrations/agentvault/client.ts';
+import { composeDraft } from '../src/agents/messenger/draft.ts';
 import { privateKeyToAccount } from 'viem/accounts';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -109,6 +110,17 @@ test('the 402 challenge price is read in dollars', () => {
   const payload = { accepts: [{ maxAmountRequired: '250000', asset: '0xcebA9300f2b948710d2653dD7B07f33A8B32118C' }] };
   assert.equal(extractPriceUsd(payload), 0.25);
   assert.equal(extractPriceUsd({}), undefined);
+});
+
+test('two contacts at one company get distinct draft ids', () => {
+  const company = scoreCompany({
+    domain: 'chime.example',
+    signals: { digitalFirstCard: true, highSupportCallVolume: true, hiringSupportOrCollections: true, fundingStage: 'growth' },
+  });
+  const a = composeDraft({ name: 'Ada One', title: 'Head of Support', company: 'chime.example', domain: 'chime.example' }, company);
+  const b = composeDraft({ name: 'Ada Two', title: 'VP Ops', company: 'chime.example', domain: 'chime.example' }, company);
+  assert.notEqual(a.draftId, b.draftId);
+  assert.match(a.draftId, /^draft_[0-9a-f]{16}$/);
 });
 
 test('the offline Agent Vault driver performs no browser action and no payment', async () => {

@@ -11,6 +11,7 @@
     "check": "tsc --noEmit",
     "register": "tsx scripts/00_register.ts",
     "cohort": "tsx scripts/01_run_cohort.ts",
+    "demo": "tsx scripts/02_demo.ts",
     "altana:setup": "tsx scripts/10_altana_setup.ts",
     "seller": "tsx scripts/serve_seller.ts",
     "verify": "tsx scripts/verify.ts",

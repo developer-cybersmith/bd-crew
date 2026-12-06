@@ -55,16 +55,19 @@ cp .env.example .env          # fill in the values; leave secrets in .env only
 npm run check                 # typecheck
 npm test                      # pure-logic tests (no network)
 npm run register -- --dry-run # show the ERC-8004 plan; sends nothing
+npm run demo                  # ONE narrated end-to-end run -> .state/demo_transcript.md
 npm run altana:setup -- --quote  # what the Altana session grant would cost; sends nothing
-npm run cohort -- --limit 4   # offline rehearsal (no secrets needed): full flow, mock drivers
+npm run cohort -- --limit 4   # the same cohort flow, report only
 npm run seller                # the paid x402 cohort endpoint
 npm run verify                # re-check every evidence hash from public RPC
 ```
 
-The cohort runs with **zero config**: with no `ALTANA_SESSION_KEY` it uses a derived
-rehearsal session (no on-chain authority) and the offline Agent Vault mock, so the
-whole flow — score → contacts → drafts → evidence — is exercisable before any secret
-exists. Set the secrets and grant a session to make the same flow spend on-chain.
+`npm run demo` is the whole product in one command: commission → ICP score →
+contacts → drafts → approve/reject gate → transcript + evidence. It runs with
+**zero config**: with no `ALTANA_SESSION_KEY` it uses a derived rehearsal session
+(no on-chain authority) and the offline Agent Vault mock, so the entire flow is
+exercisable before any secret exists. Set the secrets and grant a session to make
+the same flow spend on-chain.
 
 **Live path, in order:**
 

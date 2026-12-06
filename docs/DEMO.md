@@ -6,6 +6,7 @@ Format: **do X → see Y**. Every on-chain "see" is independently verifiable via
 
 - Do: `npm install`, then `cp .env.example .env` (no secrets needed for read-only verification).
 - See: [`../scripts/verify.sh`](../scripts/verify.sh) targets `https://forno.celo.org` by default.
+- Fastest look: `npm run demo` runs the whole flow with no secrets and writes `.state/demo_transcript.md`.
 
 ## 1. Agent identity
 
@@ -29,8 +30,8 @@ Format: **do X → see Y**. Every on-chain "see" is independently verifiable via
 
 ## 5. Review-gated outreach
 
-- Do: `npm run cohort`, then inspect `.state/review_queue.jsonl`.
-- See: drafts with `status: pending_review`; nothing is sent. `Manager.approveDraft(id)` only marks a draft approved for a human — the crew has no send path.
+- Do: `npm run demo`, then inspect `.state/demo_review_queue.jsonl` (and `.state/demo_transcript.md`).
+- See: drafts with `status: pending_review`; nothing is sent. The demo also approves one draft and rejects one to show the gate: `Manager.approveDraft(id)` only marks a draft approved for a human — the crew has no send path at all.
 
 ## 6. The paid seller loop (client commissions a cohort)
 
