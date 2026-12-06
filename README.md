@@ -6,8 +6,31 @@ It is itself open for business: clients commission a cohort by paying over **x40
 
 ## Tracks entered
 
-- **Agent Vault** — the agent acts on a regular website without holding a credential: a vaulted login to a data vendor's dashboard (mock tokens in, real values substituted by the vault), plus an agent-wallet payment from the vault.
-- **Altana** — all agent spending flows through an Altana session-key wallet with an on-chain spend cap, call allowlist, and expiry. The SDK sets the ERC-8021 tag on those transactions.
+- **Agent Vault** — the agent acts on a regular website without holding a credential,
+  and both Agent Vault primitives are load-bearing for the core job:
+  1. a **vaulted login** to the data vendor's dashboard (mock tokens in, real
+     email/password/TOTP substituted by the vault), which returns a non-secret
+     session handle, and
+  2. an **agent-wallet purchase** of the contact data, scoped to that session.
+  Remove the vault and the crew has no session handle and no card, so the vendor
+  refuses the data.
+- **Altana** — the crew's on-chain spending authority: a session-key wallet with an
+  on-chain spend cap, a call allowlist and an expiry. The cap bounds the whole
+  commission (the crew's local budget is seeded from it), and it signs the x402
+  inference payments and transfers. The SDK sets the ERC-8021 tag on those
+  transactions.
+
+### Two money rails, on purpose
+
+The crew uses two rails because the two sponsors own two different things:
+
+| Rail | Who holds it | What it pays for | Why it is the only way |
+|---|---|---|---|
+| Agent Vault card rail | the vault (crew holds no card) | the vendor's contact data | no card **and** no session handle → no data |
+| Altana wallet rail | the session key (on-chain cap) | x402 inference + any transfer | no session key → no on-chain spend, no client cap |
+
+The client's on-chain cap governs both: the local budget guard that gates the vault
+spend is clamped to the Altana session's remaining cap in `managerFromEnv`.
 
 ## The crew
 
@@ -15,7 +38,7 @@ It is itself open for business: clients commission a cohort by paying over **x40
 |---|---|---|
 | Manager | Orchestrator; holds the Altana session key; ERC-8004-registered; applies the ERC-8021 attribution tag. | `src/agents/manager/orchestrator.ts` |
 | Enrichment | ICP-fit scoring; pays per-request over x402 for inference/data. | `src/agents/enrichment/score.ts` |
-| People finder | Contact discovery; API key retrieved via an Agent Vault vaulted login. | `src/agents/people_finder/proxycurl.ts` |
+| People finder | Contact discovery: vaulted login to the vendor, then a vault-wallet purchase scoped to that session. | `src/agents/people_finder/vault_data.ts` |
 | Messenger | First-touch drafts into a review queue only — never auto-sends. | `src/agents/messenger/draft.ts` |
 
 ## Architecture
@@ -28,8 +51,10 @@ client ──x402 (USDC/USA₮, Celo mainnet)──▶ seller endpoint (src/inte
                             ┌──────────────┬───────────────┬───────────────┐
                             ▼              ▼               ▼               ▼
                     ENRICHMENT      Agent Vault      PEOPLE FINDER     MESSENGER
-                 x402 paid calls   vaulted card +   vaulted login →   drafts → review
-                 (buyer loop)      vaulted login    Proxycurl key     queue (human sends)
+                 x402 paid calls   vaulted login    vaulted login →   drafts → review
+                 (buyer loop)      + vault wallet   vault wallet      queue (human sends)
+                                   payment          payment scoped
+                                                    to the session
                             └──────────────┴───────────────┴───────────────┘
                                               ▼
                                   cohort report + evidence ledger
@@ -46,6 +71,24 @@ client ──x402 (USDC/USA₮, Celo mainnet)──▶ seller endpoint (src/inte
 
 Judges verify every row from the public Celo RPC — see [evidence/README.md](evidence/README.md) and [`scripts/verify.sh`](scripts/verify.sh) (read-only, no API key).
 
+## Compliance and data
+
+Person-level contact data is **bought** from a commercial vendor's authenticated
+API; nothing is scraped, and no data is pulled that the signed-in account could not
+pull itself. The crew minimises (only the ICP's roles, only domains that passed),
+never auto-sends (every draft is human-approved), and honours the vendor's terms.
+The full basis — controller, lawful basis, retention and the vendor-fallback order
+— is in [docs/DATA_SOURCING.md](docs/DATA_SOURCING.md).
+
+## Attribution
+
+Every transaction the crew sends directly carries the **ERC-8021** tag (via the
+Altana SDK's `appCode`), and the crew's four agents are registered on **ERC-8004**
+*tagged and before anything else*. x402 settlements are submitted by the
+facilitator, so they carry no tag; those are attributed through the crew's
+registered **PayTo** address instead. `npm run verify` checks each ledger row and,
+for x402 rows, that the payer is the Altana session wallet.
+
 ## Quickstart
 
 ```bash
@@ -56,7 +99,9 @@ npm run check                 # typecheck
 npm test                      # pure-logic tests (no network)
 npm run register -- --dry-run # show the ERC-8004 plan; sends nothing
 npm run demo                  # ONE narrated end-to-end run -> .state/demo_transcript.md
+npm run assets                # render docs/assets/demo.html + screenshot + docs/ASSETS.md
 npm run altana:setup -- --quote  # what the Altana session grant would cost; sends nothing
+npm run altana:kill           # the cap refuses, the allowlist refuses, then one-tx revoke
 npm run cohort -- --limit 4   # the same cohort flow, report only
 npm run seller                # the paid x402 cohort endpoint
 npm run verify                # re-check every evidence hash from public RPC

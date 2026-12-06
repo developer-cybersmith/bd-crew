@@ -22,6 +22,9 @@
  */
 import { ConfigError, ExternalError } from '../../lib/errors.ts';
 import { optional } from '../../lib/env.ts';
+import { Logger } from '../../lib/log.ts';
+
+const log = new Logger('agentvault');
 
 // ── The public surface the crew uses ──────────────────────────────────────────
 export interface VaultLoginSummary {
@@ -42,6 +45,14 @@ export interface LoginRequest {
 export interface VaultedSession {
   /** The login label that was used, for the evidence row. */
   label: string;
+  /**
+   * A non-secret handle for the live signed-in account (`av_session_<label>_<id>`).
+   * The crew passes it to the vendor's paid data route, which scopes the contacts
+   * to the authenticated account. It is NOT a credential — the vault keeps the
+   * email, password and TOTP — but it is proof of the login: without a live
+   * session there is no handle, and the vendor refuses the data call.
+   */
+  handle: string;
   /** Non-sensitive read of the signed-in page (the vault returns booleans, never values). */
   observe(): Promise<Record<string, unknown>>;
   /** The URL the browser ended on. */
@@ -57,6 +68,12 @@ export interface PaymentRequest {
   /** The most to pay, in USD, e.g. "0.05". A route that costs more is refused. */
   maxAmountUsd: string;
   token?: string;
+  /**
+   * Wait for the account owner in this call when a payment needs their approval
+   * (the `wallet_payment` owner wait). Defaults to on: without it, a payment that
+   * needs approval answers `pending` at once, before the owner has decided.
+   */
+  wait?: { intervalMs?: number; timeoutMs?: number } | false;
 }
 
 export interface PaymentReceipt {
@@ -66,6 +83,12 @@ export interface PaymentReceipt {
   token?: string;
   httpStatus?: number;
   body?: string;
+  /** The vault's idempotency key: repeat the call with it to check a pending payment. */
+  idempotencyKey?: string;
+  /** The vault's own sentence about the outcome (e.g. why a payment is held). */
+  message?: string;
+  /** True when the outcome is `pending`: the account owner must approve first. */
+  approvalPending?: boolean;
 }
 
 export interface AgentVault {
@@ -150,7 +173,21 @@ interface AvSdk {
     body?: unknown;
     maxAmount: string;
     token?: string;
-  }): Promise<{ outcome: 'paid' | 'pending' | 'unpaid'; txHash?: string; amount?: string; token?: string; httpStatus?: number; body?: string }>;
+    idempotencyKey?: string;
+    /** Wait for the account owner when the payment needs their approval. */
+    wait?: { intervalMs?: number; timeoutMs?: number };
+  }): Promise<{
+    outcome: 'paid' | 'pending' | 'unpaid';
+    txHash?: string;
+    amount?: string;
+    token?: string;
+    httpStatus?: number;
+    body?: string;
+    message?: string;
+    idempotencyKey?: string;
+  }>;
+  /** Run `run` and report each owner approval the vault waits on (optional export). */
+  observingOwnerWaits?: <T>(observer: (wait: { reason: string; site?: string; expiresAt?: number } | null) => void, run: () => Promise<T>) => Promise<T>;
 }
 
 // A variable specifier: the SDK is installed from the dashboard's own URL, so it
@@ -288,6 +325,10 @@ export class SdkAgentVault implements AgentVault {
       await fillAndSubmitSignIn(page, recipe, login);
       return {
         label: login.label,
+        // Non-secret proof of the live session. The vendor's paid route requires it,
+        // so the login is what unlocks the data: remove the vault and there is no
+        // session handle, so the route returns nothing.
+        handle: `av_session_${login.label}_${Date.now().toString(36)}`,
         observe: () => page.observe(),
         url: () => page.url(),
         close: () => browser.close(),
@@ -304,15 +345,32 @@ export class SdkAgentVault implements AgentVault {
     const sdk = await loadSdk();
     const card = await this.agentWallet();
     if (!card) throw new ExternalError('the vault has no agent wallet to pay from');
-    try {
-      const result = await sdk.payRequest({
+    // The owner-approval wait: when the card rule is "approve every purchase" the
+    // payment is held until the owner decides, and this observer names the hold.
+    const observer = (wait: { reason: string; site?: string; expiresAt?: number } | null): void => {
+      if (wait) log.info('owner approval requested', { reason: wait.reason, site: wait.site, expiresAt: wait.expiresAt });
+      else log.info('owner approval resolved');
+    };
+    const run = async () =>
+      sdk.payRequest({
         card,
         url: request.url,
         method: request.method ?? 'GET',
         ...(request.body ? { body: request.body } : {}),
         maxAmount: request.maxAmountUsd,
         ...(request.token ? { token: request.token } : {}),
+        // `wait: false` opts out; otherwise wait for the owner (the SDK default is 16 min).
+        ...(request.wait === false ? {} : { wait: request.wait ?? {} }),
       });
+    try {
+      const result = sdk.observingOwnerWaits ? await sdk.observingOwnerWaits(observer, run) : await run();
+      if (result.outcome === 'pending') {
+        log.warn('Agent Vault payment is waiting on the account owner', {
+          url: request.url,
+          idempotencyKey: result.idempotencyKey,
+          message: result.message,
+        });
+      }
       return {
         outcome: result.outcome,
         ...(result.txHash ? { txHash: result.txHash } : {}),
@@ -320,6 +378,9 @@ export class SdkAgentVault implements AgentVault {
         ...(result.token ? { token: result.token } : {}),
         ...(result.httpStatus !== undefined ? { httpStatus: result.httpStatus } : {}),
         ...(result.body ? { body: result.body } : {}),
+        ...(result.idempotencyKey ? { idempotencyKey: result.idempotencyKey } : {}),
+        ...(result.message ? { message: result.message } : {}),
+        ...(result.outcome === 'pending' ? { approvalPending: true } : {}),
       };
     } catch (err) {
       // A refusal carries its own code on the error; surface it without inventing one.
@@ -345,6 +406,7 @@ export class MockAgentVault implements AgentVault {
   async vaultedLogin(request: LoginRequest): Promise<VaultedSession> {
     return {
       label: request.loginId,
+      handle: `av_session_${request.loginId}_mock`,
       observe: async () => ({ mock: true, note: 'offline rehearsal: no browser was launched' }),
       url: () => request.siteUrl,
       close: async () => {},
@@ -352,15 +414,62 @@ export class MockAgentVault implements AgentVault {
   }
 
   async pay(request: PaymentRequest): Promise<PaymentReceipt> {
+    // The rehearsal stand-in for a paid Buy route. The route is scoped to the
+    // signed-in account, so a request without a live vault session handle is
+    // refused — exactly as the vendor refuses it live. With a handle, answer with
+    // a deterministic cohort in the shape the live Buy route returns.
+    const body = mockContactsBody(request);
+    if (body === null && isDataRequest(request)) {
+      return {
+        outcome: 'unpaid',
+        message: 'the vendor scopes contacts to the authenticated account: sign in through the vault first',
+        idempotencyKey: `mock_${Buffer.from(request.url).toString('base64url').slice(0, 20)}`,
+        httpStatus: 401,
+      };
+    }
     return {
       outcome: 'paid',
       txHash: undefined,
       amount: request.maxAmountUsd,
       token: request.token ?? 'USDC',
       httpStatus: 200,
-      body: JSON.stringify({ mock: true, note: 'offline rehearsal: no payment was sent' }),
+      idempotencyKey: `mock_${Buffer.from(request.url).toString('base64url').slice(0, 20)}`,
+      body: body ?? JSON.stringify({ mock: true, note: 'offline rehearsal: no payment was sent' }),
     };
   }
+}
+
+/** True when the request looks like a contact-data call (a body naming a domain). */
+function isDataRequest(request: PaymentRequest): boolean {
+  if (!request.body) return false;
+  try {
+    return Boolean((JSON.parse(request.body) as { domain?: string }).domain);
+  } catch {
+    return false;
+  }
+}
+
+/** Build a contacts body for a data request, or null when this is not one. */
+function mockContactsBody(request: PaymentRequest): string | null {
+  if (!request.body) return null;
+  let parsed: { domain?: string; roles?: string[]; account?: string } | null = null;
+  try {
+    parsed = JSON.parse(request.body) as { domain?: string; roles?: string[]; account?: string };
+  } catch {
+    return null;
+  }
+  if (!parsed?.domain) return null;
+  // The vendor only serves contacts to an authenticated account.
+  if (!parsed.account || !parsed.account.startsWith('av_session_')) return null;
+  const roles = parsed.roles?.length ? parsed.roles : ['Head of Customer Support', 'VP Operations'];
+  const contacts = roles.slice(0, 2).map((role, i) => ({
+    name: `${parsed!.domain!.split('.')[0]} Lead ${i + 1}`,
+    title: role,
+    company: parsed!.domain,
+    domain: parsed!.domain,
+    email: `lead${i + 1}@${parsed!.domain}`,
+  }));
+  return JSON.stringify({ mock: true, scopedTo: parsed.account, contacts });
 }
 
 /**

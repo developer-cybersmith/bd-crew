@@ -9,9 +9,12 @@
  *   1. a client commissioned a cohort (the ICP)
  *   2. Enrichment scores every candidate against the rubric (and may pay for
  *      inference over x402, from the Altana session)
- *   3. the crew pays for contact data from the Agent Vault agent wallet
- *   4. a vaulted login to the data vendor (credentials never enter this process)
- *   5. the People finder returns contacts; the Messenger drafts first touches
+ *   3. the crew signs in to the data vendor through Agent Vault (the vault
+ *      substitutes the credentials; the crew holds none) and gets a session handle
+ *   4. the crew buys contact data per domain from the Agent Vault agent wallet,
+ *      scoped to that session (`AGENT_VAULT_DATA_ROUTE`; the mock vault answers
+ *      offline — `--no-vault-data` falls back to the plain finder)
+ *   5. the Messenger drafts first touches into a human review queue
  *   6. a human approves one draft and rejects one — nothing is ever sent
  *   7. the run is written to .state/demo_transcript.md and the evidence ledger
  *
@@ -48,6 +51,18 @@ function transcript(report: CohortReport, approvedId: string | undefined, reject
   parts.push(line('Session wallet', `${report.session.address} (${report.session.mode})`));
   parts.push(line('Spend cap', `$${report.session.spendCapUsd} ${report.session.token}, remaining $${report.session.remainingUsd}`));
   parts.push(line('Expires', report.session.expiresAt));
+  parts.push(line('Payer split', 'Agent Vault card rail pays for data; Altana wallet rail signs inference and transfers'));
+  if (report.vaultSession) {
+    parts.push(line('Agent Vault session', `${report.vaultSession.handle} (login "${report.vaultSession.label}")`));
+  }
+  parts.push('');
+  parts.push('## Agent identities (ERC-8004)');
+  if (report.agents.length === 0) {
+    parts.push('- not registered yet — run `npm run register` (tagged) before any counted transaction');
+  }
+  for (const a of report.agents) {
+    parts.push(`- ${a.role} — agentId ${a.agentId} (tx ${a.txHash})`);
+  }
   parts.push('');
   parts.push('## Qualified companies');
   for (const c of report.qualified) {
@@ -87,10 +102,17 @@ async function main(): Promise<void> {
   writeFileSync(queuePath, '', 'utf8');
   process.env.REVIEW_QUEUE_FILE = QUEUE;
 
+  // Make the Agent Vault the data source even offline: point the crew at a Buy
+  // route so the paid-data path runs (the mock vault returns deterministic
+  // contacts). Live, the same call pays the route with the agent wallet.
+  if (!process.env.AGENT_VAULT_DATA_ROUTE && !process.env.BUY_DATA_ROUTE && !process.argv.includes('--no-vault-data')) {
+    process.env.AGENT_VAULT_DATA_ROUTE = 'https://gateway.usebuy.ai/v1/people/find';
+  }
+
   const options: RunCohortOptions = {
     icp: flagValue('icp') ?? optional('COHORT_ICP') ?? 'voice-AI customer automation -> US neobanks & card processors',
     limit: Number(flagValue('limit') ?? number('COHORT_LIMIT', 8)),
-    useInference: process.argv.includes('--inference'),
+    ...(process.argv.includes('--inference') ? { useInference: true } : {}),
   };
 
   const manager = await managerFromEnv();

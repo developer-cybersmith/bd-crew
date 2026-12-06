@@ -9,6 +9,7 @@
 import { ExternalError } from '../../lib/errors.ts';
 import { resolveNetwork } from '../../lib/network.ts';
 import { buy, type X402SessionPayer } from '../../integrations/x402/buyer.ts';
+import { inferenceRoute } from '../../integrations/buy/client.ts';
 
 export interface CandidateSignals {
   /** Digital-first card product (a card API / modern issuing stack). */
@@ -112,7 +113,7 @@ export async function scoreCandidate(candidate: Candidate, options: ScoreOptions
   const scored = scoreCompany(candidate);
   if (!options.useInference || !scored.pass) return scored;
 
-  const endpoint = options.endpoint ?? process.env.X402_INFERENCE_ENDPOINT;
+  const endpoint = options.endpoint ?? inferenceRoute();
   if (!endpoint) return scored;
 
   const net = resolveNetwork();

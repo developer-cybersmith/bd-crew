@@ -12,6 +12,9 @@ import { LocalSession } from '../src/integrations/altana/session.ts';
 import { guard, extractPriceUsd } from '../src/integrations/x402/buyer.ts';
 import { MockAgentVault } from '../src/integrations/agentvault/client.ts';
 import { composeDraft } from '../src/agents/messenger/draft.ts';
+import { VaultPaidPeopleFinder, parseContacts } from '../src/agents/people_finder/vault_data.ts';
+import { settlementEntry } from '../src/integrations/x402/seller.ts';
+import { inferenceRoute, dataRoute, isBuyRoute } from '../src/integrations/buy/client.ts';
 import { privateKeyToAccount } from 'viem/accounts';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -131,10 +134,96 @@ test('the offline Agent Vault driver performs no browser action and no payment',
 
   const session = await vault.vaultedLogin({ siteUrl: 'https://nubela.co/proxycurl/dashboard', loginId: 'proxycurl' });
   assert.equal(session.label, 'proxycurl');
+  assert.match(session.handle, /^av_session_/);
   assert.equal((await session.observe()).mock, true);
   await session.close();
 
   const receipt = await vault.pay({ url: 'https://gateway.usebuy.ai/v1/example', maxAmountUsd: '0.05' });
   assert.equal(receipt.outcome, 'paid');
   assert.equal(receipt.txHash, undefined);
+});
+
+test('the vault-paid finder buys contacts only with a live vault session', async () => {
+  const vault = new MockAgentVault();
+  const purchases: Array<{ what: string; amountUsd: number }> = [];
+  const session = await vault.vaultedLogin({ siteUrl: 'https://nubela.co/proxycurl/dashboard', loginId: 'proxycurl' });
+  const finder = new VaultPaidPeopleFinder(vault, {
+    route: 'https://gateway.usebuy.ai/v1/people/find',
+    maxAmountUsd: '0.05',
+    sessionHandle: session.handle,
+    onPurchase: (p) => purchases.push(p),
+  });
+  const contacts = await finder.findPeople('chime.example', ['Head of Customer Support']);
+  assert.equal(contacts.length, 1);
+  assert.equal(contacts[0]?.domain, 'chime.example');
+  assert.equal(purchases.length, 1);
+  assert.equal(purchases[0]?.amountUsd, 0.05);
+});
+
+test('the login is load-bearing: no vault session means no data', async () => {
+  const vault = new MockAgentVault();
+  // Without a handle the finder refuses before it even pays.
+  const noSession = new VaultPaidPeopleFinder(vault, {
+    route: 'https://gateway.usebuy.ai/v1/people/find',
+    maxAmountUsd: '0.05',
+    sessionHandle: '',
+  });
+  await assert.rejects(() => noSession.findPeople('chime.example', ['Head of Customer Support']), /vault session/);
+
+  // And the vendor itself refuses a data call that carries no session handle.
+  const refused = await vault.pay({
+    url: 'https://gateway.usebuy.ai/v1/people/find',
+    method: 'POST',
+    body: JSON.stringify({ domain: 'chime.example', roles: ['Head of Customer Support'] }),
+    maxAmountUsd: '0.05',
+  });
+  assert.equal(refused.outcome, 'unpaid');
+  assert.match(refused.message ?? '', /authenticated account/);
+});
+
+test('parseContacts reads both shapes and refuses junk', () => {
+  assert.equal(parseContacts(JSON.stringify({ contacts: [{ name: 'A', domain: 'x.test' }] })).length, 1);
+  assert.equal(parseContacts(JSON.stringify([{ name: 'B', domain: 'y.test' }])).length, 1);
+  assert.equal(parseContacts(undefined).length, 0);
+  assert.throws(() => parseContacts('not json'), /non-JSON/);
+});
+
+test('the seller records a settlement with the payer and the PayTo address', () => {
+  const config = {
+    network: 'mainnet',
+    payTo: '0x1111111111111111111111111111111111111111' as const,
+    priceUsd: '0.25',
+    asset: 'USDC',
+    facilitatorUrl: 'https://api.x402.celo.org',
+    apiKey: 'k',
+    path: '/cohort',
+  };
+  const row = settlementEntry(config, NETWORKS.mainnet, {
+    transaction: '0xabc',
+    payer: '0x2222222222222222222222222222222222222222',
+    amount: '250000',
+  });
+  assert.equal(row.kind, 'x402-settlement-received');
+  assert.equal(row.txHash, '0xabc');
+  assert.match(row.note ?? '', /0x2222222222222222222222222222222222222222/);
+  assert.match(row.url ?? '', /celoscan\.io\/tx\/0xabc/);
+});
+
+test('buy routes resolve from the Buy variables', () => {
+  const prev = { ...process.env };
+  try {
+    for (const k of ['BUY_INFERENCE_ROUTE', 'X402_INFERENCE_ENDPOINT', 'AGENT_VAULT_DATA_ROUTE', 'BUY_DATA_ROUTE']) {
+      delete process.env[k];
+    }
+    assert.equal(inferenceRoute(), undefined);
+    assert.equal(dataRoute(), undefined);
+    process.env.BUY_INFERENCE_ROUTE = 'https://gateway.usebuy.ai/v1/infer';
+    process.env.BUY_DATA_ROUTE = 'https://gateway.usebuy.ai/v1/people';
+    assert.equal(inferenceRoute(), 'https://gateway.usebuy.ai/v1/infer');
+    assert.equal(dataRoute(), 'https://gateway.usebuy.ai/v1/people');
+    assert.equal(isBuyRoute('https://gateway.usebuy.ai/v1/infer'), true);
+    assert.equal(isBuyRoute('https://example.com/x'), false);
+  } finally {
+    process.env = prev;
+  }
 });

@@ -18,7 +18,11 @@ import { ExactEvmScheme } from '@x402/evm/exact/server';
 import { HTTPFacilitatorClient } from '@x402/core/server';
 import { ConfigError } from '../../lib/errors.ts';
 import { optional, required } from '../../lib/env.ts';
-import { resolveNetwork, resolveToken, toBaseUnits, X402_FACILITATOR } from '../../lib/network.ts';
+import { recordEvidence, type EvidenceRow } from '../../lib/evidence.ts';
+import { Logger } from '../../lib/log.ts';
+import { resolveNetwork, resolveToken, toBaseUnits, X402_FACILITATOR, type Network } from '../../lib/network.ts';
+
+const log = new Logger('seller');
 
 export interface SellerConfig {
   network?: string;
@@ -62,6 +66,25 @@ export interface CohortJob {
   limit?: number;
 }
 
+/**
+ * The revenue evidence row for one settled x402 fee. Pure, so it is testable.
+ * The facilitator submits the settlement, so no ERC-8021 tag is on it; the
+ * registered PayTo address is what attributes the income to the entry.
+ */
+export function settlementEntry(
+  config: SellerConfig,
+  net: Network,
+  result: { transaction: string; payer?: string; amount?: string },
+): Omit<EvidenceRow, 'ts'> {
+  return {
+    claim: `x402 cohort fee received — ${config.priceUsd} ${config.asset ?? 'USDC'}`,
+    kind: 'x402-settlement-received',
+    txHash: result.transaction,
+    url: `${net.explorer}/tx/${result.transaction}`,
+    note: `payer ${result.payer ?? 'unknown'}${result.amount ? `; amount ${result.amount}` : ''}; payTo ${config.payTo}; submitted by the x402 facilitator, so it carries no ERC-8021 tag`,
+  };
+}
+
 export type CohortHandler = (job: CohortJob) => Promise<unknown>;
 
 /**
@@ -77,6 +100,20 @@ export function buildSellerApp(config: SellerConfig, onPaid: CohortHandler): Hon
 
   const server = new x402ResourceServer(facilitatorClient(config));
   server.register('eip155:*', new ExactEvmScheme());
+
+  // Revenue evidence. The facilitator submits the settlement, so the crew's
+  // ERC-8021 tag cannot be on it; the registered PayTo address is how x402 income
+  // is attributed to the entry. Record each settled fee the moment it lands, with
+  // the payer and the amount, so "open for business" is provable from the ledger.
+  server.onAfterSettle(async (ctx) => {
+    const result = ctx.result;
+    if (!result.success || !result.transaction) return;
+    log.info('cohort fee settled', { txHash: result.transaction, payer: result.payer, amount: result.amount });
+    recordEvidence(settlementEntry(config, net, result));
+  });
+  server.onSettleFailure(async (ctx) => {
+    log.error('cohort fee settlement failed', { error: ctx.error.message });
+  });
 
   const routes = {
     [`POST ${config.path}`]: {

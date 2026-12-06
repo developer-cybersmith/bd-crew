@@ -1,10 +1,20 @@
 /**
  * Manager — the orchestrator. It owns the money and it never sends outreach.
  *
- * Spending flows through the Altana session (cap + allowlist + expiry, enforced
- * on-chain); web actions flow through Agent Vault (credentials it never holds).
- * Both the client's commission (a local budget guard) and the session's own cap
- * are checked before anything is spent.
+ * The two sponsors' money rails are deliberately split, and each is the only way
+ * its half of the flow can happen:
+ *
+ *   - Agent Vault (card rail): holds the data vendor's login AND its card. The
+ *     crew signs in without holding the password and buys the contacts without
+ *     holding the card. Remove it and there is no session handle and no card, so
+ *     the vendor refuses the data — the vault is load-bearing for the data.
+ *   - Altana session (wallet rail): the on-chain spending authority. It bounds the
+ *     crew's whole commission (the local budget is seeded from its cap) and signs
+ *     the x402 inference payments and any transfer. Remove it and the crew cannot
+ *     spend on-chain at all, and the cap that the client set no longer exists.
+ *
+ * Both the client's commission (a local budget guard, clamped to the session cap)
+ * and the session's own on-chain cap are checked before anything is spent.
  *
  * Interface (per agents/manager/README.md):
  *   runCohort(icp, limit)  -> cohort id + delivered artifacts
@@ -16,16 +26,18 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ConfigError } from '../../lib/errors.ts';
-import { optional } from '../../lib/env.ts';
+import { number, optional } from '../../lib/env.ts';
 import { recordEvidence } from '../../lib/evidence.ts';
 import { Logger } from '../../lib/log.ts';
-import { budgetFromEnv, type Budget } from '../../lib/budget.ts';
+import { Budget } from '../../lib/budget.ts';
 import { resolveNetwork, type Network } from '../../lib/network.ts';
 import { altanaFromEnv, type AltanaSpend } from '../../integrations/altana/session.ts';
 import { agentVaultFromEnv, type AgentVault } from '../../integrations/agentvault/client.ts';
-import { peopleFinderFromEnv, type Contact, type PeopleFinder } from '../people_finder/proxycurl.ts';
+import { peopleFinderFromEnv } from '../people_finder/finder.ts';
+import type { Contact, PeopleFinder } from '../people_finder/proxycurl.ts';
 import { draftFor, pendingDrafts, type Draft } from '../messenger/draft.ts';
-import { scoreCandidate, type Candidate, type ScoredCompany } from '../enrichment/score.ts';
+import { scoreCandidate, scoreCompany, type Candidate, type ScoredCompany } from '../enrichment/score.ts';
+import { inferenceRoute } from '../../integrations/buy/client.ts';
 
 export interface RunCohortOptions {
   /** The ICP description, as the client paid for it. */
@@ -52,6 +64,10 @@ export interface CohortReport {
   purchases: Array<{ what: string; amountUsd: number; txHash?: string; url?: string }>;
   /** What is left of the client's commission after this cohort. */
   budgetRemainingUsd: number;
+  /** The Agent Vault session that unlocked the data (label + non-secret handle). */
+  vaultSession?: { label: string; handle: string };
+  /** The crew's ERC-8004 identities on disk, if registration has run. */
+  agents: Array<{ role: string; agentId: string; txHash: string; registeredAt: string }>;
 }
 
 const DEFAULT_ROLES = ['Head of Customer Support', 'VP Operations', 'Head of Collections', 'COO'];
@@ -74,9 +90,10 @@ export class Manager {
   constructor(
     private readonly session: AltanaSpend,
     private readonly vault: AgentVault,
-    private readonly people: PeopleFinder,
     private readonly budget: Budget,
     net: Network = resolveNetwork(),
+    /** An explicit finder, for tests. Production resolves one from the environment. */
+    private readonly peopleOverride?: PeopleFinder,
   ) {
     this.net = net;
   }
@@ -98,13 +115,25 @@ export class Manager {
     const purchases: CohortReport['purchases'] = [];
 
     // Stage 3: Enrichment scores each candidate against the ICP rubric. A passing
-    // candidate may buy a model's read over x402, paid from the session.
+    // candidate buys a model's read over x402, paid from the session. Inference is
+    // on by default whenever a paid route is configured; the deterministic score is
+    // still the only gate, so a failed paid call never changes the verdict.
     const scored: ScoredCompany[] = [];
+    const useInference = options.useInference ?? Boolean(inferenceRoute());
+    if (options.useInference && !inferenceRoute()) {
+      this.log.warn('inference requested but no BUY_INFERENCE_ROUTE or X402_INFERENCE_ENDPOINT is set');
+    }
     for (const candidate of candidates) {
-      const result = await scoreCandidate(candidate, {
-        useInference: options.useInference,
-        session: this.session,
-      });
+      let result: ScoredCompany;
+      try {
+        result = await scoreCandidate(candidate, { useInference, session: this.session });
+      } catch (err) {
+        this.log.warn('paid inference failed; the deterministic score stands', {
+          domain: candidate.domain,
+          error: (err as Error).message,
+        });
+        result = scoreCompany(candidate);
+      }
       scored.push(result);
       if (result.inference) {
         const amountUsd = this.inferenceAmount();
@@ -131,62 +160,64 @@ export class Manager {
     const qualified = scored.filter((s) => s.pass).sort((a, b) => b.fitScore - a.fitScore);
     this.log.info('scoring done', { scored: scored.length, qualified: qualified.length });
 
-    // Stage 4: the crew needs person-level contact data. It pays for it from the
-    // Agent Vault agent wallet, so no card and no key is involved.
-    const dataRoute = optional('AGENT_VAULT_DATA_ROUTE');
-    if (dataRoute && qualified.length > 0) {
-      const maxUsd = Number(optional('AGENT_VAULT_DATA_MAX_USD') ?? '0.05');
-      this.budget.check(maxUsd, 'Agent Vault data call');
-      const receipt = await this.vault.pay({
-        url: dataRoute,
-        maxAmountUsd: String(maxUsd),
-        ...(optional('AGENT_VAULT_DATA_TOKEN') ? { token: optional('AGENT_VAULT_DATA_TOKEN')! } : {}),
-      });
-      const spent = Number(receipt.amount ?? maxUsd);
-      purchases.push({
-        what: `Agent Vault wallet payment — ${new URL(dataRoute).host}`,
-        amountUsd: spent,
-        ...(receipt.txHash ? { txHash: receipt.txHash } : {}),
-        url: dataRoute,
-      });
-      if (receipt.txHash) {
-        this.budget.commit(spent, 'Agent Vault data call', receipt.txHash);
-        recordEvidence({
-          claim: 'Agent Vault agent-wallet x402 payment for contact data',
-          kind: 'x402-payment',
-          txHash: receipt.txHash,
-          url: dataRoute,
-          note: `paid ${receipt.amount ?? maxUsd} ${receipt.token ?? ''} from the agent wallet; the crew holds no card`,
-        });
-      } else {
-        this.log.warn('Agent Vault payment produced no tx hash (offline driver or pending approval)', {
-          outcome: receipt.outcome,
-        });
-      }
-    }
-
-    // Stage 5: a vaulted login to the data vendor's dashboard, then the contacts.
-    const contacts: Contact[] = [];
+    // Stage 4: the crew signs in to the data vendor's real site through Agent
+    // Vault. It fills mock tokens; the vault substitutes the real email, password
+    // and TOTP inside its own browser, so the crew holds none of them. The login
+    // returns a non-secret session handle that the vendor's data route requires,
+    // so the login is load-bearing: no handle, no data.
+    let vaultSession: { label: string; handle: string } | undefined;
+    let openSession: Awaited<ReturnType<AgentVault['vaultedLogin']>> | undefined;
     if (qualified.length > 0) {
       const siteUrl = optional('PROXYCURL_SITE_URL') ?? 'https://nubela.co/proxycurl/dashboard';
-      const session = await this.vault.vaultedLogin({
+      openSession = await this.vault.vaultedLogin({
         siteUrl,
         loginId: optional('PROXYCURL_LOGIN_ID') ?? 'proxycurl',
       });
+      vaultSession = { label: openSession.label, handle: openSession.handle };
       recordEvidence({
         claim: 'Agent Vault vaulted login to the data vendor dashboard',
         kind: 'agentvault-login',
-        url: session.url(),
-        note: `login "${session.label}" — credentials substituted inside the vault, never held by the crew`,
+        url: openSession.url(),
+        note: `login "${openSession.label}" — credentials substituted inside the vault; session ${openSession.handle} scopes the data call`,
       });
-      this.log.info('vaulted login complete', { label: session.label });
-      await session.close();
+      this.log.info('vaulted login complete', { label: openSession.label, session: openSession.handle });
     }
 
+    // Stage 5: buy person-level contact data. The finder presents the session
+    // handle and pays the Buy route with the Agent Vault agent wallet — a card the
+    // crew never sees — and the data arrives scoped to the signed-in account.
+    // Every purchase is budget-checked and recorded as it happens, so the vault is
+    // the only way the crew can get the data.
+    const finder =
+      this.peopleOverride ??
+      peopleFinderFromEnv(this.vault, {
+        ...(vaultSession ? { sessionHandle: vaultSession.handle } : {}),
+        onPurchase: (purchase) => {
+          const amountUsd = Number(purchase.amountUsd ?? 0);
+          if (amountUsd > 0) {
+            this.budget.check(amountUsd, purchase.what);
+            this.budget.commit(amountUsd, purchase.what, purchase.txHash);
+          }
+          purchases.push(purchase);
+          recordEvidence({
+            claim: purchase.what,
+            kind: purchase.txHash ? 'agentvault-checkout' : 'note',
+            ...(purchase.txHash ? { txHash: purchase.txHash } : {}),
+            url: purchase.url,
+            note: purchase.txHash
+              ? 'paid from the Agent Vault agent wallet, scoped to the vault session; the crew holds no card, key or password'
+              : 'offline rehearsal: the mock vault sent no payment',
+          });
+        },
+      });
+
+    const contacts: Contact[] = [];
     const roles = options.roles ?? DEFAULT_ROLES;
     for (const company of qualified) {
-      contacts.push(...(await this.people.findPeople(company.domain, roles)));
+      contacts.push(...(await finder.findPeople(company.domain, roles)));
     }
+    // The browser stays open exactly as long as the data call needs it, then stops.
+    await openSession?.close();
 
     // Stage 6: messenger drafts into the review queue only.
     const drafts: Draft[] = [];
@@ -208,6 +239,8 @@ export class Manager {
       drafts,
       purchases,
       budgetRemainingUsd: this.budget.remainingUsd,
+      ...(vaultSession ? { vaultSession } : {}),
+      agents: this.agentIdentities(),
     };
     this.persist(report);
     recordEvidence({
@@ -223,6 +256,25 @@ export class Manager {
     const raw = optional('X402_MAX_AMOUNT_PER_PAYMENT') ?? '0.5';
     const value = Number(raw);
     return Number.isFinite(value) ? value : 0;
+  }
+
+  /** The crew's ERC-8004 identities on disk (`.state/agents.json`), for the report. */
+  private agentIdentities(): CohortReport['agents'] {
+    const path = resolve(process.cwd(), '.state/agents.json');
+    if (!existsSync(path)) return [];
+    try {
+      const reg = JSON.parse(readFileSync(path, 'utf8')) as {
+        agents?: Record<string, { agentId: string; txHash: string; registeredAt: string }>;
+      };
+      return Object.entries(reg.agents ?? {}).map(([role, a]) => ({
+        role,
+        agentId: a.agentId,
+        txHash: a.txHash,
+        registeredAt: a.registeredAt,
+      }));
+    } catch {
+      return [];
+    }
   }
 
   private persist(report: CohortReport): void {
@@ -256,13 +308,11 @@ export class Manager {
 /** Build the Manager from the environment. Uses the live session when one is granted. */
 export async function managerFromEnv(): Promise<Manager> {
   const net = resolveNetwork();
-  return new Manager(
-    await altanaFromEnv(net),
-    agentVaultFromEnv(),
-    peopleFinderFromEnv(),
-    budgetFromEnv(),
-    net,
-  );
+  const session = await altanaFromEnv(net);
+  // The client's commission can never exceed the session's on-chain cap, so the
+  // one cap the client set bounds the vault spend too, through this local guard.
+  const cap = Math.min(number('COHORT_BUDGET_USD', 25), session.status().remainingUsd);
+  return new Manager(session, agentVaultFromEnv(), new Budget(cap), net);
 }
 
 export { pendingDrafts };

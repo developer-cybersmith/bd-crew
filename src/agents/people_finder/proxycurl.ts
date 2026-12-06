@@ -10,7 +10,6 @@
  * LinkedIn use is read-only research. The crew never messages on LinkedIn.
  */
 import { ExternalError } from '../../lib/errors.ts';
-import { optional } from '../../lib/env.ts';
 
 export interface Contact {
   name: string;
@@ -78,9 +77,4 @@ export class MockPeopleFinder implements PeopleFinder {
       email: `lead${i + 1}@${domain}`,
     }));
   }
-}
-
-export function peopleFinderFromEnv(): PeopleFinder {
-  const key = optional('PROXYCURL_API_KEY');
-  return key ? new ProxycurlClient(key) : new MockPeopleFinder();
 }
