@@ -1,0 +1,33 @@
+{
+  "name": "bd-crew",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "BD Crew — a multi-agent prospecting engine that pays its own way on Celo mainnet (x402 + Altana session keys + Agent Vault).",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "register": "tsx scripts/00_register.ts",
+    "cohort": "tsx scripts/01_run_cohort.ts",
+    "seller": "tsx scripts/serve_seller.ts",
+    "verify": "tsx scripts/verify.ts",
+    "test": "node --import tsx --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@celo/attribution-tags": "^0.7.0",
+    "@hono/node-server": "^2.1.11",
+    "@x402/core": "^2.33.0",
+    "@x402/evm": "^2.33.0",
+    "@x402/fetch": "^2.33.0",
+    "@x402/hono": "^2.33.0",
+    "hono": "^4.13.23",
+    "viem": "^2.58.10"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.0"
+  }
+}

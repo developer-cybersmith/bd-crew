@@ -6,10 +6,14 @@ Hackathon rule: submission code must be written from **20 Nov 2026**.
 
 Everything in this repo **except** `docs/reference/` is new work created for this hackathon:
 
-- `agents/` — the four agent modules (Manager, Enrichment, People finder, Messenger). Currently scaffolds; implementations land during the build phase.
-- `integrations/` — Agent Vault, Altana, x402, ERC-8004 integration modules.
-- `scripts/` — register / run / verify entrypoints.
-- `evidence/`, `README.md`, `docs/DEMO.md`, `.env.example` — submission scaffolding.
+- `src/lib/` — shared library: env, errors, structured logging, Celo network/token constants, the signing wallet with ERC-8021 attribution, the budget guard, and the evidence ledger.
+- `src/integrations/` — ERC-8004 identity (`erc8004.ts`), the x402 buyer loop (`x402/buyer.ts`), the x402 seller endpoint (`x402/seller.ts`), the Altana session-key wallet (`altana/session.ts`), and the Agent Vault client (`agentvault/client.ts`).
+- `src/agents/` — the four agent modules: Manager orchestrator, Enrichment ICP scoring, People finder, Messenger drafts.
+- `scripts/*.ts` (+ thin `.sh` wrappers), `tests/` — register / run / verify entrypoints and pure-logic tests.
+- `data/candidates.json` — a seed candidate list (Ravi owns the real one).
+- `package.json`, `tsconfig.json`, `evidence/`, `README.md`, `docs/DEMO.md`, `.env.example` — submission scaffolding.
+
+The `agents/*/README.md` and `integrations/*/README.md` intent documents are kept from the scaffold; the implementations live under `src/`.
 
 ## Pre-existing reference (NOT submission code)
 

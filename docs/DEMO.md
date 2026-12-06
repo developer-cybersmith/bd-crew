@@ -4,30 +4,35 @@ Format: **do X → see Y**. Every on-chain "see" is independently verifiable via
 
 ## 0. Prerequisites
 
-- Do: clone this repo, `cp .env.example .env` (no secrets needed for read-only verification).
-- See: [../scripts/verify.sh](../scripts/verify.sh) targets `https://forno.celo.org` by default.
+- Do: `npm install`, then `cp .env.example .env` (no secrets needed for read-only verification).
+- See: [`../scripts/verify.sh`](../scripts/verify.sh) targets `https://forno.celo.org` by default.
 
 ## 1. Agent identity
 
-- Do: open the 8004scan link in [../evidence/README.md](../evidence/README.md) row 1.
-- See: TODO — the Manager agent's ERC-8004 registration (owner = Manager wallet).
+- Do: `npm run register -- --dry-run` (prints the plan; sends nothing), then `npm run register`.
+- See: four ERC-8004 registrations, one per agent. Each tx carries the entry's ERC-8021 tag; the agent id opens at `https://8004scan.io/agents/celo/<id>`.
 
 ## 2. Per-request payment over x402
 
-- Do: TODO — command to replay or inspect the Enrichment agent's paid inference call.
-- See: TODO — tx hash on celoscan; USDC transfer from the crew wallet; amount ≤ the per-payment cap.
+- Do: run the enrichment stage with inference: `npm run cohort -- --inference`.
+- See: a USDC/USA₮ `Transfer` from the crew wallet to the endpoint's `payTo`, amount ≤ the per-payment cap (`X402_MAX_AMOUNT_PER_PAYMENT`). The settlement tx hash is written to the evidence ledger.
 
 ## 3. Agent Vault purchase + login
 
-- Do: TODO — watch the checkout recording / re-run the vaulted-card purchase flow.
-- See: TODO — credit pack present in the tool dashboard; API key retrieved via vaulted login; no card or password ever in this repo.
+- Do: watch the checkout recording, or re-run the vaulted-card flow.
+- See: the credit pack in the tool dashboard; the API key fetched through the vaulted login; no card and no password anywhere in this repo.
 
 ## 4. Altana session-key guardrails
 
-- Do: TODO — attempt a spend above the cap / to a non-allowlisted contract.
-- See: TODO — rejection; allowed spend settles within cap, before expiry.
+- Do: `npm run cohort` and watch the session status line, or attempt a spend above the cap / to a non-allowlisted contract.
+- See: the local policy refuses before anything is signed (`PolicyError`), and the session key refuses on-chain. Allowed spend settles within cap, before expiry.
 
 ## 5. Review-gated outreach
 
-- Do: TODO — run `scripts/01_run_cohort.sh` (or view recorded run).
-- See: TODO — drafts land in the review queue; nothing is sent until human approval.
+- Do: `npm run cohort`, then inspect `.state/review_queue.jsonl`.
+- See: drafts with `status: pending_review`; nothing is sent. `Manager.approveDraft(id)` only marks a draft approved for a human — the crew has no send path.
+
+## 6. The paid seller loop (client commissions a cohort)
+
+- Do: `npm run seller`, then call `POST /cohort` with an x402 buyer.
+- See: `402 Payment Required` → the buyer signs → the facilitator settles → the crew builds the cohort. `/health` reports the network, path and asset.

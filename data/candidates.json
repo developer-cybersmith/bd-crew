@@ -1,0 +1,71 @@
+{
+  "note": "SEED ONLY — placeholder shape for the ICP run. Ravi replaces this with the real neobank / card-processor list and its verified signals. 'signals' must be evidence-backed, not guessed.",
+  "candidates": [
+    {
+      "domain": "chime.com",
+      "name": "Chime",
+      "signals": {
+        "digitalFirstCard": true,
+        "highSupportCallVolume": true,
+        "hiringSupportOrCollections": true,
+        "fundingStage": "growth",
+        "evidence": ["digital-first card issuing", "large member-support org", "open support/collections roles"]
+      }
+    },
+    {
+      "domain": "current.com",
+      "name": "Current",
+      "signals": {
+        "digitalFirstCard": true,
+        "highSupportCallVolume": true,
+        "hiringSupportOrCollections": false,
+        "fundingStage": "growth",
+        "evidence": ["digital-first card product"]
+      }
+    },
+    {
+      "domain": "varomoney.com",
+      "name": "Varo",
+      "signals": {
+        "digitalFirstCard": true,
+        "highSupportCallVolume": true,
+        "hiringSupportOrCollections": true,
+        "fundingStage": "growth",
+        "evidence": ["neobank with card product"]
+      }
+    },
+    {
+      "domain": "marqeta.com",
+      "name": "Marqeta",
+      "signals": {
+        "digitalFirstCard": true,
+        "highSupportCallVolume": false,
+        "hiringSupportOrCollections": false,
+        "fundingStage": "public",
+        "evidence": ["modern card issuing platform"]
+      }
+    },
+    {
+      "domain": "lithic.com",
+      "name": "Lithic",
+      "signals": {
+        "digitalFirstCard": true,
+        "highSupportCallVolume": false,
+        "hiringSupportOrCollections": false,
+        "fundingStage": "early_venture",
+        "evidence": ["card issuing API"]
+      }
+    },
+    {
+      "domain": "highnote.com",
+      "name": "Highnote",
+      "signals": {
+        "digitalFirstCard": true,
+        "highSupportCallVolume": false,
+        "hiringSupportOrCollections": true,
+        "fundingStage": "early_venture",
+        "evidence": ["modern card issuer-processor"]
+      }
+    }
+  ]
+}
