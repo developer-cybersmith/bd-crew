@@ -48,7 +48,11 @@ async function main(): Promise<void> {
       const receipt = await client.getTransactionReceipt({ hash });
       const ok = receipt.status === 'success';
       const tagged =
-        row.kind === 'erc8004-registration' || row.kind === 'erc8021-tagged-tx' || row.kind === 'altana-session-spend'
+        row.kind === 'erc8004-registration' ||
+        row.kind === 'erc8021-tagged-tx' ||
+        row.kind === 'altana-session-spend' ||
+        row.kind === 'altana-session-grant' ||
+        row.kind === 'altana-revocation'
           ? (await verifyTag(net, hash)).length > 0
           : undefined;
       checks.push({

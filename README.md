@@ -6,8 +6,8 @@ It is itself open for business: clients commission a cohort by paying over **x40
 
 ## Tracks entered
 
-- **Agent Vault** — vaulted card purchase of a data-tool credit pack on a regular website; vaulted login to fetch the tool's API key.
-- **Altana** — all agent spending flows through an Altana session-key wallet with a spend cap, contract allowlist, and expiry.
+- **Agent Vault** — the agent acts on a regular website without holding a credential: a vaulted login to a data vendor's dashboard (mock tokens in, real values substituted by the vault), plus an agent-wallet payment from the vault.
+- **Altana** — all agent spending flows through an Altana session-key wallet with an on-chain spend cap, call allowlist, and expiry. The SDK sets the ERC-8021 tag on those transactions.
 
 ## The crew
 
@@ -55,10 +55,25 @@ cp .env.example .env          # fill in the values; leave secrets in .env only
 npm run check                 # typecheck
 npm test                      # pure-logic tests (no network)
 npm run register -- --dry-run # show the ERC-8004 plan; sends nothing
-npm run cohort -- --limit 4   # offline rehearsal with the mock drivers
+npm run altana:setup -- --quote  # what the Altana session grant would cost; sends nothing
+npm run cohort -- --limit 4   # offline rehearsal (no secrets needed): full flow, mock drivers
 npm run seller                # the paid x402 cohort endpoint
 npm run verify                # re-check every evidence hash from public RPC
 ```
+
+The cohort runs with **zero config**: with no `ALTANA_SESSION_KEY` it uses a derived
+rehearsal session (no on-chain authority) and the offline Agent Vault mock, so the
+whole flow — score → contacts → drafts → evidence — is exercisable before any secret
+exists. Set the secrets and grant a session to make the same flow spend on-chain.
+
+**Live path, in order:**
+
+1. `npm run register` — the four ERC-8004 identities; tagged (needs `CELO_ATTRIBUTION_TAG`).
+2. `npm run altana:setup` — create the Altana wallet, grant the Manager's session
+   (cap + call allowlist + expiry), make the two x402 approvals, save the key-less session.
+3. Fund the wallet with a little USDC for relay fees.
+4. `npm run cohort` — now every spend runs under the on-chain session key.
+5. `npm run altana:setup -- --revoke` — one transaction kills the session.
 
 **GOLDEN RULE:** nothing goes on-chain until `CELO_ATTRIBUTION_TAG` is set. A tag cannot be added retroactively, so `scripts/00_register.ts` refuses to run without it, and `appendAttribution` throws rather than send an untagged transaction.
 
@@ -70,8 +85,9 @@ npm run verify                # re-check every evidence hash from public RPC
 | `src/integrations/erc8004.ts` | ERC-8004 identity: registration file → `data:` URI → tagged `register` → agent id. |
 | `src/integrations/x402/buyer.ts` | x402 buyer loop: quote → cap-guard → pay → report the settlement. |
 | `src/integrations/x402/seller.ts` | x402 seller: Hono + `@x402/hono` paid `/cohort` endpoint. |
-| `src/integrations/altana/session.ts` | Altana session-key wallet: local mirror of the on-chain cap/allowlist/expiry. |
-| `src/integrations/agentvault/client.ts` | Agent Vault: vaulted checkout + vaulted login. |
+| `src/integrations/altana/client.ts` | Altana owner side: create wallet, grant/approve/revoke the session, persist it key-less. |
+| `src/integrations/altana/session.ts` | Altana agent side: the scoped-spend port. Real driver (`@altananetwork/sdk`) + offline mirror. |
+| `src/integrations/agentvault/client.ts` | Agent Vault: vaulted login + agent-wallet pay (`@agentvault/playwright`) + offline mock. |
 | `agents/*/README.md` | Per-agent intent (kept from the scaffold). |
 | `docs/` | Brief, demo runbook, freshness declaration, reference pattern notes. |
 

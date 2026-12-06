@@ -15,17 +15,17 @@ Format: **do X → see Y**. Every on-chain "see" is independently verifiable via
 ## 2. Per-request payment over x402
 
 - Do: run the enrichment stage with inference: `npm run cohort -- --inference`.
-- See: a USDC/USA₮ `Transfer` from the crew wallet to the endpoint's `payTo`, amount ≤ the per-payment cap (`X402_MAX_AMOUNT_PER_PAYMENT`). The settlement tx hash is written to the evidence ledger.
+- See: a USDC/USA₮ `Transfer` from the crew wallet to the endpoint's `payTo`, amount ≤ the per-payment cap (`X402_MAX_AMOUNT_PER_PAYMENT`). When a live Altana session is present the payment is signed by the session key and gated on-chain; otherwise the plain `X402_PAYER_PRIVATE_KEY` payer runs. The settlement tx hash is written to the evidence ledger.
 
-## 3. Agent Vault purchase + login
+## 3. Agent Vault login + agent-wallet payment
 
-- Do: watch the checkout recording, or re-run the vaulted-card flow.
-- See: the credit pack in the tool dashboard; the API key fetched through the vaulted login; no card and no password anywhere in this repo.
+- Do: `npm run cohort` with `SELF_AGENT_PAY_API_KEY` set (the vault SDK is installed per your dashboard's "Set up your agent" step).
+- See: the vault's proxy browser signs in to the data vendor's dashboard — the crew fills mock tokens (`av_login_…`), the vault substitutes the real email/password/TOTP, so no credential enters this process. A separate `payRequest` pays a Buy route from the agent wallet (`av_wallet_<id>`) subject to the account's spending rules. With no API key the offline mock runs and no browser opens.
 
 ## 4. Altana session-key guardrails
 
-- Do: `npm run cohort` and watch the session status line, or attempt a spend above the cap / to a non-allowlisted contract.
-- See: the local policy refuses before anything is signed (`PolicyError`), and the session key refuses on-chain. Allowed spend settles within cap, before expiry.
+- Do: `npm run altana:setup -- --quote` (cost, sends nothing), then `npm run altana:setup` (grant the session), then `npm run cohort`.
+- See: `grantSession` authorizes a separate session key within an **on-chain** cap + call allowlist + expiry; every spend the crew makes runs under it. Attempt a spend above the cap or to a non-allowlisted contract: the local pre-check refuses before anything is signed (`PolicyError`), and the account contract refuses on-chain. `npm run altana:setup -- --revoke` kills the session in one transaction.
 
 ## 5. Review-gated outreach
 
