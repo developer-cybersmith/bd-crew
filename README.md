@@ -80,6 +80,8 @@ the same flow spend on-chain.
 
 **GOLDEN RULE:** nothing goes on-chain until `CELO_ATTRIBUTION_TAG` is set. A tag cannot be added retroactively, so `scripts/00_register.ts` refuses to run without it, and `appendAttribution` throws rather than send an untagged transaction.
 
+**Attribution scope (exact).** The crew tags every transaction **it sends itself**: the ERC-8004 registrations, and every Altana `execute` call (session grant, both x402 approvals, transfers). The Altana SDK appends the tag on each of those — this entry's code plus `altana` — and a multi-code tag containing our code is the intended form (Altana's own MCP sends `altana,altana_mcp`). **x402 settlements carry no tag**: the facilitator submits them, without calldata of ours. Those are evidenced payer-side and counted through the registered PayTo address.
+
 ## Layout
 
 | Path | What it is |
