@@ -1,4 +1,4 @@
-# Prospect Crew (working title)
+# BD Crew
 
 **Concept:** A multi-agent prospecting crew that finds companies matching an ideal customer profile, enriches them with paid per-request data, finds the right people, and produces human-reviewed outreach drafts — paying for everything itself, on-chain, on Celo.
 
