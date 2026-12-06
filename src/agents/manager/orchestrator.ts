@@ -165,37 +165,31 @@ export class Manager {
     // Stage 4: the crew signs in to the data vendor's real site through Agent
     // Vault. It fills mock tokens; the vault substitutes the real email, password
     // and TOTP inside its own browser, so the crew holds none of them. The login
-    // returns a non-secret session handle that the vendor's data route requires,
-    // so the login is load-bearing: no handle, no data.
+    // returns a non-secret session handle, and the crew refuses to buy data
+    // without it, so a run with no vault session reaches no data.
     let vaultSession: { label: string; handle: string } | undefined;
     let openSession: Awaited<ReturnType<AgentVault['vaultedLogin']>> | undefined;
     if (qualified.length > 0) {
-      // The vendor is reached through Buy's gateway. Proxycurl (Nubela) shut down in
-      // July 2025, so the default points at the Buy-hosted vendor dashboard; set
-      // DATA_VENDOR_SITE_URL to the account's own dashboard.
-      const siteUrl =
-        optional('DATA_VENDOR_SITE_URL') ??
-        optional('PROXYCURL_SITE_URL') ??
-        'https://gateway.usebuy.ai/dashboard';
+      const siteUrl = optional('DATA_VENDOR_SITE_URL') ?? 'https://gateway.usebuy.ai';
       openSession = await this.vault.vaultedLogin({
         siteUrl,
-        loginId: optional('DATA_VENDOR_LOGIN_ID') ?? optional('PROXYCURL_LOGIN_ID') ?? 'data-vendor',
+        loginId: optional('DATA_VENDOR_LOGIN_ID') ?? 'data-vendor',
       });
       vaultSession = { label: openSession.label, handle: openSession.handle };
       recordEvidence({
         claim: 'Agent Vault vaulted login to the data vendor dashboard',
         kind: 'agentvault-login',
         url: openSession.url(),
-        note: `login "${openSession.label}" — credentials substituted inside the vault; session ${openSession.handle} scopes the data call`,
+        note: `login "${openSession.label}" — credentials substituted inside the vault; session ${openSession.handle} unlocks the paid data calls`,
       });
       this.log.info('vaulted login complete', { label: openSession.label, session: openSession.handle });
     }
 
-    // Stage 5: buy person-level contact data. The finder presents the session
-    // handle and pays the Buy route with the Agent Vault agent wallet — a card the
-    // crew never sees — and the data arrives scoped to the signed-in account.
-    // Every purchase is budget-checked and recorded as it happens, so the vault is
-    // the only way the crew can get the data.
+    // Stage 5: buy person-level contact data from Buy's real x402 routes. Only the
+    // Agent Vault agent wallet can settle the 402 — the crew holds no funds, card or
+    // key — so the vault is the payment gate: no vault, no settlement, no data. The
+    // search finds the people at the company; the enrich adds the work email. Every
+    // purchase is budget-checked and recorded as it happens.
     const finder =
       this.peopleOverride ??
       peopleFinderFromEnv(this.vault, {
@@ -213,7 +207,7 @@ export class Manager {
             ...(purchase.txHash ? { txHash: purchase.txHash } : {}),
             url: purchase.url,
             note: purchase.txHash
-              ? 'paid from the Agent Vault agent wallet, scoped to the vault session; the crew holds no card, key or password'
+              ? 'paid from the Agent Vault agent wallet; the crew holds no card, key or password'
               : 'offline rehearsal: the mock vault sent no payment',
           });
         },
@@ -222,7 +216,7 @@ export class Manager {
     const contacts: Contact[] = [];
     const roles = options.roles ?? DEFAULT_ROLES;
     for (const company of qualified) {
-      contacts.push(...(await finder.findPeople(company.domain, roles)));
+      contacts.push(...(await finder.findPeople(company.domain, roles, company.name)));
     }
     // The browser stays open exactly as long as the data call needs it, then stops.
     await openSession?.close();

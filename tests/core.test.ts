@@ -14,6 +14,15 @@ import { MockAgentVault } from '../src/integrations/agentvault/client.ts';
 import { composeDraft } from '../src/agents/messenger/draft.ts';
 import { VaultPaidPeopleFinder, parseContacts } from '../src/agents/people_finder/vault_data.ts';
 import { mapHunterContacts } from '../src/agents/people_finder/vendor.ts';
+import {
+  BUY_ROUTES,
+  clayPersonBody,
+  contactoutQuery,
+  linkedinSearchBody,
+  parseEnrichedPerson,
+  parsePeopleSearch,
+  searchTier,
+} from '../src/integrations/buy/routes.ts';
 import { settlementEntry } from '../src/integrations/x402/seller.ts';
 import { inferenceRoute, dataRoute, isBuyRoute } from '../src/integrations/buy/client.ts';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -127,59 +136,123 @@ test('two contacts at one company get distinct draft ids', () => {
   assert.match(a.draftId, /^draft_[0-9a-f]{16}$/);
 });
 
-test('the offline Agent Vault driver performs no browser action and no payment', async () => {
+test('the offline Agent Vault driver answers Buy routes and sends no payment', async () => {
   const vault = new MockAgentVault();
   assert.equal(await vault.agentWallet(), 'av_wallet_mock');
   const logins = await vault.listLogins();
   assert.equal(logins[0]?.label, 'data-vendor');
 
-  const session = await vault.vaultedLogin({ siteUrl: 'https://gateway.usebuy.ai/dashboard', loginId: 'data-vendor' });
+  const session = await vault.vaultedLogin({ siteUrl: 'https://gateway.usebuy.ai', loginId: 'data-vendor' });
   assert.equal(session.label, 'data-vendor');
   assert.match(session.handle, /^av_session_/);
   assert.equal((await session.observe()).mock, true);
   await session.close();
 
-  const receipt = await vault.pay({ url: 'https://gateway.usebuy.ai/v1/example', maxAmountUsd: '0.05' });
-  assert.equal(receipt.outcome, 'paid');
-  assert.equal(receipt.txHash, undefined);
+  // A body that matches the real search route answers paid, in the route's shape.
+  const paid = await vault.pay({
+    url: BUY_ROUTES.linkedinSearch,
+    method: 'POST',
+    body: JSON.stringify(linkedinSearchBody('Chime', ['Head of Customer Support'], 1)),
+    maxAmountUsd: '0.023',
+  });
+  assert.equal(paid.outcome, 'paid');
+  assert.equal(paid.txHash, undefined);
+  assert.equal(parsePeopleSearch(paid.body).length, 1);
+
+  // A body that matches no route answers unpaid, and nothing is sent.
+  const unmatched = await vault.pay({ url: 'https://gateway.usebuy.ai/v1/example', maxAmountUsd: '0.05' });
+  assert.equal(unmatched.outcome, 'unpaid');
 });
 
-test('the vault-paid finder buys contacts only with a live vault session', async () => {
+test('the vault-paid finder buys a search then an enrich over the real Buy routes', async () => {
   const vault = new MockAgentVault();
   const purchases: Array<{ what: string; amountUsd: number }> = [];
-  const session = await vault.vaultedLogin({ siteUrl: 'https://gateway.usebuy.ai/dashboard', loginId: 'data-vendor' });
+  const session = await vault.vaultedLogin({ siteUrl: 'https://gateway.usebuy.ai', loginId: 'data-vendor' });
   const finder = new VaultPaidPeopleFinder(vault, {
-    route: 'https://gateway.usebuy.ai/v1/people/find',
-    maxAmountUsd: '0.05',
+    search: {
+      route: BUY_ROUTES.linkedinSearch,
+      maxAmountUsd: '0.103',
+      maxResults: 5,
+      build: (company, roles) => linkedinSearchBody(company, roles, 5),
+    },
+    enrich: {
+      route: BUY_ROUTES.contactoutWorkEmail,
+      maxAmountUsd: '0.523',
+      build: (profileUrl) => contactoutQuery(profileUrl),
+    },
     sessionHandle: session.handle,
     onPurchase: (p) => purchases.push(p),
   });
-  const contacts = await finder.findPeople('chime.example', ['Head of Customer Support']);
-  assert.equal(contacts.length, 1);
-  assert.equal(contacts[0]?.domain, 'chime.example');
-  assert.equal(purchases.length, 1);
-  assert.equal(purchases[0]?.amountUsd, 0.05);
+  const contacts = await finder.findPeople('chime.com', ['Head of Customer Support'], 'Chime');
+  // The search returns people; the enrich adds a work email to each.
+  assert.equal(contacts.length, 5);
+  assert.equal(contacts[0]?.domain, 'chime.com');
+  assert.match(contacts[0]?.email ?? '', /@/);
+  assert.match(contacts[0]?.linkedinUrl ?? '', /linkedin\.com/);
+  // One paid search call, then one paid enrich call per person.
+  assert.equal(purchases.length, 6);
+  assert.equal(purchases[0]?.amountUsd, 0.103);
+  assert.match(purchases[0]?.what ?? '', /people search at Chime/);
+  assert.equal(purchases[1]?.amountUsd, 0.523);
 });
 
-test('the login is load-bearing: no vault session means no data', async () => {
+test('the vault session gates the purchase: no session means no data', async () => {
   const vault = new MockAgentVault();
-  // Without a handle the finder refuses before it even pays.
   const noSession = new VaultPaidPeopleFinder(vault, {
-    route: 'https://gateway.usebuy.ai/v1/people/find',
-    maxAmountUsd: '0.05',
+    search: {
+      route: BUY_ROUTES.linkedinSearch,
+      maxAmountUsd: '0.103',
+      maxResults: 5,
+      build: (company, roles) => linkedinSearchBody(company, roles, 5),
+    },
     sessionHandle: '',
   });
-  await assert.rejects(() => noSession.findPeople('chime.example', ['Head of Customer Support']), /vault session/);
+  await assert.rejects(() => noSession.findPeople('chime.com', ['Head of Customer Support']), /vault session/);
+});
 
-  // And the vendor itself refuses a data call that carries no session handle.
-  const refused = await vault.pay({
-    url: 'https://gateway.usebuy.ai/v1/people/find',
-    method: 'POST',
-    body: JSON.stringify({ domain: 'chime.example', roles: ['Head of Customer Support'] }),
-    maxAmountUsd: '0.05',
+test('the Buy search body and enrich bodies match each route schema', () => {
+  assert.deepEqual(linkedinSearchBody('Chime', ['Head of Customer Support'], 3), {
+    body: { filters: { currentCompany: ['Chime'], title: ['Head of Customer Support'] } },
+    maxResults: 5,
   });
-  assert.equal(refused.outcome, 'unpaid');
-  assert.match(refused.message ?? '', /authenticated account/);
+  assert.deepEqual(contactoutQuery('https://www.linkedin.com/in/jane-doe'), {
+    queryParams: { profile: 'https://www.linkedin.com/in/jane-doe' },
+  });
+  assert.deepEqual(clayPersonBody('https://www.linkedin.com/in/jane-doe'), {
+    body: { 'Professional Profile URL': 'https://www.linkedin.com/in/jane-doe' },
+  });
+  assert.deepEqual(clayPersonBody('jane@chime.com'), { body: { Email: 'jane@chime.com' } });
+});
+
+test('the search price tier covers the request', () => {
+  assert.equal(searchTier(1).maxResults, 1);
+  assert.equal(searchTier(1).usd, '0.023');
+  assert.equal(searchTier(2).maxResults, 5);
+  assert.equal(searchTier(5).usd, '0.103');
+  assert.equal(searchTier(7).maxResults, 10);
+  assert.equal(searchTier(7).usd, '0.203');
+});
+
+test('the Buy parsers read people from a search and an enrich response', () => {
+  const search = parsePeopleSearch(
+    JSON.stringify({
+      data: {
+        results: [
+          { name: 'Dana Reed', headline: 'Head of Customer Support', url: 'https://www.linkedin.com/in/dana', company: 'Chime', location: 'United States' },
+        ],
+      },
+    }),
+  );
+  assert.equal(search.length, 1);
+  assert.equal(search[0]?.name, 'Dana Reed');
+  assert.equal(search[0]?.title, 'Head of Customer Support');
+  assert.match(search[0]?.linkedinUrl ?? '', /linkedin/);
+
+  const enriched = parseEnrichedPerson(
+    JSON.stringify({ name: 'Dana Reed', title: 'Head of Customer Support', email: 'dana@chime.com' }),
+  );
+  assert.equal(enriched?.email, 'dana@chime.com');
+  assert.equal(parseEnrichedPerson(undefined), undefined);
 });
 
 test('parseContacts reads both shapes and refuses junk', () => {

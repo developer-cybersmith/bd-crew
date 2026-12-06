@@ -11,9 +11,10 @@
  *      inference over x402, from the Altana session)
  *   3. the crew signs in to the data vendor through Agent Vault (the vault
  *      substitutes the credentials; the crew holds none) and gets a session handle
- *   4. the crew buys contact data per domain from the Agent Vault agent wallet,
- *      scoped to that session (`AGENT_VAULT_DATA_ROUTE`; the mock vault answers
- *      offline — `--no-vault-data` falls back to the plain finder)
+ *   4. the crew buys employee data from Buy's real x402 routes with the Agent
+ *      Vault agent wallet: a paid people search, then a paid enrich per person
+ *      (the offline mock vault answers the same route shapes; `--no-vault-data`
+ *      falls back to the plain finder)
  *   5. the Messenger drafts first touches into a human review queue
  *   6. a human approves one draft and rejects one — nothing is ever sent
  *   7. the run is written to .state/demo_transcript.md and the evidence ledger
@@ -110,11 +111,11 @@ async function main(): Promise<void> {
   writeFileSync(queuePath, '', 'utf8');
   process.env.REVIEW_QUEUE_FILE = QUEUE;
 
-  // Make the Agent Vault the data source even offline: point the crew at a Buy
-  // route so the paid-data path runs (the mock vault returns deterministic
-  // contacts). Live, the same call pays the route with the agent wallet.
-  if (!process.env.AGENT_VAULT_DATA_ROUTE && !process.env.BUY_DATA_ROUTE && !process.argv.includes('--no-vault-data')) {
-    process.env.AGENT_VAULT_DATA_ROUTE = 'https://gateway.usebuy.ai/v1/people/find';
+  // The employee-enrichment path runs on Buy's real x402 routes by default (the
+  // offline mock vault answers the same shapes). `--no-vault-data` turns it off so
+  // the run falls back to a direct vendor key or the plain mock finder.
+  if (process.argv.includes('--no-vault-data')) {
+    process.env.BUY_PEOPLE = 'off';
   }
 
   const options: RunCohortOptions = {

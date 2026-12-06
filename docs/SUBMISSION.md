@@ -20,11 +20,12 @@ Create with `loops project create`, then `loops project update` as assets land.
   enforced by the account contract and revocable in one transaction. Enrichment
   scores candidate companies against the ICP rubric and pays per request over
   x402 for inference and data, inside that cap. The crew needs person-level
-  contact data, so it pays for it from the Agent Vault agent wallet and signs in
-  to the data vendor through an Agent Vault vaulted login — the crew fills mock
-  tokens and the vault substitutes the real email, password and TOTP, so no real
-  credential ever enters the process. The People finder returns contacts; the
-  Messenger writes first-touch drafts into a human review queue and never sends.
+  contact data, so it signs in to the data vendor through an Agent Vault vaulted
+  login — the crew fills mock tokens and the vault substitutes the real email,
+  password and TOTP, so no real credential ever enters the process — then buys the
+  data from Buy's real x402 routes with the Agent Vault agent wallet. The People
+  finder runs a paid people search, then a paid enrich per person; the Messenger
+  writes first-touch drafts into a human review queue and never sends.
 
   Why it matters: an agent that reads untrusted web pages must hold zero real
   credentials (Agent Vault), and an agent that spends money unsupervised must
@@ -61,7 +62,8 @@ Create with `loops project create`, then `loops project update` as assets land.
   ```
   Website used through Agent Vault: <vendor dashboard host>
   Vaulted login: credentials substituted inside the vault; the crew holds only mock tokens.
-  Agent-wallet payment: <x402 tx hash>
+  Data routes: Buy x402 — ploid-linkedin-search (people), contactout work-email (enrich).
+  Agent-wallet payments: <hash>, <hash> (search + enrich)
   Spending rule set: <card cap / merchant allowlist / approve-every-purchase>
   ```
 - **Public X post** (`--answer "Public X post=<url>"`): `TODO` — required for the Agent Vault + Self tracks; tag `@selfxyz` and `@Celo`.

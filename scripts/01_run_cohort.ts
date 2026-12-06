@@ -27,16 +27,11 @@ function flagValue(name: string): string | undefined {
 async function main(): Promise<void> {
   loadEnv();
 
-  // Offline rehearsal: point the crew at a Buy data route so the vault-paid data
-  // path runs with the mock vault. Live (an Agent Vault key is set) this is left
-  // to the operator: a real run uses the configured route or the plain finder.
-  if (
-    !process.env.SELF_AGENT_PAY_API_KEY &&
-    !process.env.AGENT_VAULT_DATA_ROUTE &&
-    !process.env.BUY_DATA_ROUTE &&
-    !process.argv.includes('--no-vault-data')
-  ) {
-    process.env.AGENT_VAULT_DATA_ROUTE = 'https://gateway.usebuy.ai/v1/people/find';
+  // The employee-enrichment path runs on Buy's real x402 routes by default; the
+  // offline mock vault answers the same shapes. `--no-vault-data` turns it off so
+  // the run falls back to a direct vendor key or the plain mock finder.
+  if (process.argv.includes('--no-vault-data')) {
+    process.env.BUY_PEOPLE = 'off';
   }
 
   const options: RunCohortOptions = {

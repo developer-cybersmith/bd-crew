@@ -4,7 +4,8 @@
  * The crew buys its data and inference per request from Buy-published routes.
  * Two rails reach them, and both are the sponsor's own:
  *   - the Agent Vault agent wallet (`payRequest`), which pays a Buy route and
- *     returns its body — the contact-data path (`BUY_DATA_ROUTE`), and
+ *     returns its body — the employee-enrichment path (people search, then a
+ *     per-person enrich; see `routes.ts`), and
  *   - the x402 buyer (`@x402/fetch`), which pays a 402 challenge from the Altana
  *     session — the inference path (`BUY_INFERENCE_ROUTE`).
  *
@@ -21,7 +22,7 @@ export function inferenceRoute(): string | undefined {
   return optional('BUY_INFERENCE_ROUTE') ?? optional('X402_INFERENCE_ENDPOINT');
 }
 
-/** The paid contact-data route (Agent Vault agent wallet). */
+/** A legacy alias for the paid people-search route (Agent Vault agent wallet). */
 export function dataRoute(): string | undefined {
   return optional('AGENT_VAULT_DATA_ROUTE') ?? optional('BUY_DATA_ROUTE');
 }

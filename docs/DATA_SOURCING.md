@@ -5,8 +5,11 @@ does the person-level contact data come from, and on what basis?
 
 ## What the crew does, and does not
 
-- It **buys** person-level contact data per company domain from a **commercial
-  data vendor** over the vendor's own paid, authenticated API.
+- It **buys** person-level contact data per company from a **commercial data
+  vendor** over the vendor's own paid, authenticated API. The default path buys
+  from **Buy's hosted vendor routes** — Ploid (people search), ContactOut and Clay
+  (person enrichment) — each of which is a paid HTTP 402 that the Agent Vault
+  wallet settles.
 - It **never scrapes** a site, and it **never** reads a page it is not entitled to
   read. There is no bulk scraping path anywhere in the code.
 - It **never sends** outreach. Drafts land in a human review queue; a person sends.
@@ -45,35 +48,46 @@ The crew's own duties:
 
 ## The vault's role
 
-The vendor's API is scoped to an authenticated account. The crew signs in through
-**Agent Vault**, which substitutes the account's real credentials inside its own
-proxy — the crew holds no password and no TOTP. The vault returns a non-secret
-**session handle**, and the vendor's paid route scopes the answer to that account.
-So the data the crew is entitled to is exactly the data the signed-in account may
-see; there is no path to data the account could not already pull itself.
+Two things gate the data, and the **Agent Vault** owns both:
+
+1. **The login.** The crew signs in to the vendor's dashboard through Agent Vault,
+   which substitutes the account's real credentials inside its own proxy — the crew
+   holds no password and no TOTP. The vault returns a non-secret session handle, and
+   the crew refuses to buy without it.
+2. **The payment.** Each Buy route is a paid HTTP 402. Only the Agent Vault agent
+   wallet can settle it; the crew holds no funds, card or key. An unpaid request
+   returns the 402 and no data.
+
+So the crew reaches only data it has paid for, on an account the operator licensed.
+No code path can pull data the account did not buy.
 
 ## Vendor terms
 
-Before a live run, confirm the vendor's terms permit **automated, API access** and
-**machine login** under the plan in use. The crew only calls the vendor's
-published API endpoints; it does not simulate a human browser session against a
-site that forbids automation.
+Before a live run, confirm the terms in use permit **automated API access** and
+**machine login**, both for the Buy gateway and for each underlying data vendor
+(Ploid, ContactOut, Clay, or Hunter.io). The crew only calls the vendors' published
+paid endpoints; it does not simulate a human browser session against a site that
+forbids automation.
 
-## If the vendor is unavailable
+## If a vendor is unavailable
 
 The finder degrades in a defined order, so judging never depends on one vendor:
 
-1. the paid Buy route (the real path, through the vault),
-2. `HUNTER_API_KEY` (or `DATA_VENDOR_API_KEY` with `DATA_VENDOR_PROVIDER`) — a
-   direct call to a live vendor. The default is **Hunter.io** Domain Search, which
-   returns the people found at a domain with a role and often an email and a
-   LinkedIn URL,
-3. `MockPeopleFinder` — offline, deterministic, and **labelled as mock** in the
+1. **Buy's hosted paid routes, through the vault** — the real path. A paid search
+   (`ploid-linkedin-search`), then a paid enrich per person
+   (`contactout-v1-linkedin-enrich-work-email`, or the cheaper `clay-enrichment-person`).
+   Set `BUY_PEOPLE_ENRICH=off` to skip the enrich step, or point
+   `BUY_PEOPLE_SEARCH_ROUTE` / `BUY_PEOPLE_ENRICH_ROUTE` at another Buy route.
+2. **`HUNTER_API_KEY`** (or `DATA_VENDOR_API_KEY` with `DATA_VENDOR_PROVIDER`) —
+   used only when `BUY_PEOPLE=off`. The default is **Hunter.io** Domain Search,
+   which returns the people found at a domain with a role and often an email and a
+   LinkedIn URL.
+3. **`MockPeopleFinder`** — offline, deterministic, and **labelled as mock** in the
    transcript and on screen. It is never presented as live data.
 
 Other live vendors that fit the same shape: **People Data Labs**, **Coresignal**,
 **Captain Data**, and **NinjaPear** (Nubela's successor, company data only).
 
 Proxycurl (Nubela) **shut down in July 2025** after LinkedIn's suit and a
-permanent injunction, so it is not a live option. Point `AGENT_VAULT_DATA_ROUTE` at
-a second vendor to add a live fallback.
+permanent injunction, so it is not a live option. Point `BUY_PEOPLE_SEARCH_ROUTE` at
+another Buy route to add a live fallback.

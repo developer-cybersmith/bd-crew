@@ -29,7 +29,12 @@ export interface Contact {
 }
 
 export interface PeopleFinder {
-  findPeople(domain: string, roles: string[]): Promise<Contact[]>;
+  /**
+   * Find people at a company. `company` is the display name, when known: the paid
+   * Buy search filters on it, because a LinkedIn people search matches the company
+   * name, not the bare domain. Falls back to the domain.
+   */
+  findPeople(domain: string, roles: string[], company?: string): Promise<Contact[]>;
 }
 
 // ── Hunter.io ─────────────────────────────────────────────────────────────────

@@ -125,8 +125,10 @@ password.
      example `usebuy.ai`), and
    - "approve every purchase" ON if you want a kill moment to show.
 3. Add a **login** for the data vendor's dashboard, so the agent can sign in
-   without the credentials. (Proxycurl shut down in July 2025 — use a current
-   vendor and set `DATA_VENDOR_SITE_URL` / `DATA_VENDOR_LOGIN_ID` to match.)
+   without the credentials. Point `DATA_VENDOR_SITE_URL` at that dashboard and set
+   `DATA_VENDOR_LOGIN_ID` to the login's label. The paid data itself comes from
+   Buy's routes (Step 3b); this login is the vaulted sign-in the crew requires
+   before it buys. (Proxycurl shut down in July 2025 — use a current vendor.)
 4. Open **"Set up your agent"** and copy the three variables it gives you:
 
 ```bash
@@ -144,18 +146,37 @@ npm i https://app.agentvault.io/sdk/agentvault-playwright.tgz
 With `SELF_AGENT_PAY_API_KEY` set, the crew uses the live vault. Without it, the
 offline mock runs.
 
-Optional: the crew can also pay a Buy route from the vault's agent wallet.
+### Step 3b — the paid Buy routes (default, 5 min)
+
+The crew enriches employee data from Buy's real x402 routes
+(<https://gateway.usebuy.ai>). It buys a people search, then a per-person enrich.
+This path is on by default, and every call is paid by the Agent Vault agent wallet.
 
 ```bash
-AGENT_VAULT_DATA_ROUTE=
-AGENT_VAULT_DATA_MAX_USD=0.05
-AGENT_VAULT_DATA_TOKEN=USDC
+BUY_PEOPLE=on
+BUY_PEOPLE_SEARCH_ROUTE=            # default: Buy's ploid-linkedin-search route
+BUY_PEOPLE_ENRICH_ROUTE=            # default: Buy's contactout work-email route
+BUY_PEOPLE_ENRICH=on                # off skips the per-person enrich step
+BUY_PEOPLE_MAX_RESULTS=5            # 1, 5 or 10 — the search tier and its price
+AGENT_VAULT_DATA_TOKEN=USDC         # USDC, USDT or USAT
 ```
 
-### Step 3b — the data vendor key (optional, 5 min)
+Fund the Agent Vault agent wallet: the wallet's owner sends it a small amount of
+USDC on Celo mainnet. An agent cannot do this step; ask the owner. The crew holds no
+funds, card or key.
 
-This is the direct-key fallback, used when no paid Buy route is set. The default
-vendor is **Hunter.io**; it has a free tier and a simple Domain Search API.
+To check a route and its price with no money, call it and read the 402:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' -X POST \
+  https://gateway.usebuy.ai/v1/social/linkedin/tools/ploid-linkedin-search
+# 402
+```
+
+### Step 3c — the direct vendor key (optional fallback, 5 min)
+
+Used only when `BUY_PEOPLE=off`. The default vendor is **Hunter.io**; it has a free
+tier and a simple Domain Search API.
 
 1. Create a key at <https://hunter.io/api-keys>.
 2. Add it to `.env`:
@@ -165,7 +186,7 @@ DATA_VENDOR_PROVIDER=hunter
 HUNTER_API_KEY=
 ```
 
-With a key set and no paid route, `npm run cohort` calls Hunter directly. With
+With `BUY_PEOPLE=off` and a key set, `npm run cohort` calls Hunter directly. With
 neither, the offline mock runs and is marked as mock in the transcript.
 
 ---
@@ -241,6 +262,7 @@ npm run altana:setup -- --revoke
 | `ALTANA_ADMIN_KEY` | Step 2, `npm run keys:new` + funded |
 | `ALTANA_SESSION_KEY` | Step 2, `npm run keys:new` |
 | `SELF_AGENT_PAY_*` | Step 3, Agent Vault dashboard |
+| `BUY_PEOPLE`, `BUY_PEOPLE_*`, `AGENT_VAULT_DATA_TOKEN` | Step 3b, Buy's routes (defaults work) |
 | `X402_API_KEY`, `SELLER_PAY_TO` | Step 4, x402.celo.org |
-| `HUNTER_API_KEY` (or `DATA_VENDOR_API_KEY`) | Optional; Hunter.io Domain Search, a live vendor. The vault-paid route is the real path |
+| `HUNTER_API_KEY` (or `DATA_VENDOR_API_KEY`) | Step 3c, the fallback when `BUY_PEOPLE=off` |
 | `DATA_VENDOR_SITE_URL`, `DATA_VENDOR_LOGIN_ID` | Step 3, the vault login handle for the vendor dashboard |

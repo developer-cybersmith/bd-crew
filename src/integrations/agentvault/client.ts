@@ -49,10 +49,9 @@ export interface VaultedSession {
   label: string;
   /**
    * A non-secret handle for the live signed-in account (`av_session_<label>_<id>`).
-   * The crew passes it to the vendor's paid data route, which scopes the contacts
-   * to the authenticated account. It is NOT a credential — the vault keeps the
-   * email, password and TOTP — but it is proof of the login: without a live
-   * session there is no handle, and the vendor refuses the data call.
+   * The crew requires it before it buys data, so a run with no live vault session
+   * reaches no data. It is NOT a credential — the vault keeps the email, password
+   * and TOTP — and it names the signed-in account, not a secret.
    */
   handle: string;
   /** Non-sensitive read of the signed-in page (the vault returns booleans, never values). */
@@ -416,17 +415,18 @@ export class MockAgentVault implements AgentVault {
   }
 
   async pay(request: PaymentRequest): Promise<PaymentReceipt> {
-    // The rehearsal stand-in for a paid Buy route. The route is scoped to the
-    // signed-in account, so a request without a live vault session handle is
-    // refused — exactly as the vendor refuses it live. With a handle, answer with
-    // a deterministic cohort in the shape the live Buy route returns.
-    const body = mockContactsBody(request);
-    if (body === null && isDataRequest(request)) {
+    // The rehearsal stand-in for a real Buy route. It answers each paid route in
+    // the shape that route returns, so the offline run exercises the same parse
+    // and mapping the live run does. No payment is sent and every body is a
+    // labelled mock. A body that matches no known route answers `unpaid`.
+    const idempotencyKey = `mock_${Buffer.from(request.url).toString('base64url').slice(0, 20)}`;
+    const body = mockRouteBody(request);
+    if (body === null) {
       return {
         outcome: 'unpaid',
-        message: 'the vendor scopes contacts to the authenticated account: sign in through the vault first',
-        idempotencyKey: `mock_${Buffer.from(request.url).toString('base64url').slice(0, 20)}`,
-        httpStatus: 401,
+        message: 'no known Buy route matches this request body',
+        idempotencyKey,
+        httpStatus: 404,
       };
     }
     return {
@@ -435,43 +435,83 @@ export class MockAgentVault implements AgentVault {
       amount: request.maxAmountUsd,
       token: request.token ?? 'USDC',
       httpStatus: 200,
-      idempotencyKey: `mock_${Buffer.from(request.url).toString('base64url').slice(0, 20)}`,
-      body: body ?? JSON.stringify({ mock: true, note: 'offline rehearsal: no payment was sent' }),
+      idempotencyKey,
+      body,
     };
   }
 }
 
-/** True when the request looks like a contact-data call (a body naming a domain). */
-function isDataRequest(request: PaymentRequest): boolean {
-  if (!request.body) return false;
-  try {
-    return Boolean((JSON.parse(request.body) as { domain?: string }).domain);
-  } catch {
-    return false;
-  }
-}
-
-/** Build a contacts body for a data request, or null when this is not one. */
-function mockContactsBody(request: PaymentRequest): string | null {
+/** Parse a request body to an object, or null. */
+function parseBody(request: PaymentRequest): Record<string, unknown> | null {
   if (!request.body) return null;
-  let parsed: { domain?: string; roles?: string[]; account?: string } | null = null;
   try {
-    parsed = JSON.parse(request.body) as { domain?: string; roles?: string[]; account?: string };
+    const parsed = JSON.parse(request.body) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
   } catch {
     return null;
   }
-  if (!parsed?.domain) return null;
-  // The vendor only serves contacts to an authenticated account.
-  if (!parsed.account || !parsed.account.startsWith('av_session_')) return null;
-  const roles = parsed.roles?.length ? parsed.roles : ['Head of Customer Support', 'VP Operations'];
-  const contacts = roles.slice(0, 2).map((role, i) => ({
-    name: `${parsed!.domain!.split('.')[0]} Lead ${i + 1}`,
-    title: role,
-    company: parsed!.domain,
-    domain: parsed!.domain,
-    email: `lead${i + 1}@${parsed!.domain}`,
-  }));
-  return JSON.stringify({ mock: true, scopedTo: parsed.account, contacts });
+}
+
+/**
+ * Answer a paid Buy route in its own shape, or null when the body matches none.
+ * Shapes follow the real routes in `src/integrations/buy/routes.ts`.
+ */
+function mockRouteBody(request: PaymentRequest): string | null {
+  const parsed = parseBody(request);
+  if (!parsed) return null;
+
+  // ploid-linkedin-search: { body: { filters: { currentCompany, title } }, maxResults }
+  const inner = parsed.body as Record<string, unknown> | undefined;
+  const filters = inner?.filters as Record<string, unknown> | undefined;
+  const companies = filters?.currentCompany;
+  if (Array.isArray(companies) && companies.length > 0) {
+    const company = String(companies[0]);
+    const roles = Array.isArray(filters?.title) ? (filters!.title as unknown[]).map(String) : [];
+    const count = Math.min(Number(parsed.maxResults ?? 5) || 5, 5);
+    return JSON.stringify({ mock: true, results: mockPeople(company, count, roles) });
+  }
+
+  // contactout work email / clay person: an enrich call by profile URL or email.
+  const queryParams = parsed.queryParams as Record<string, unknown> | undefined;
+  const profile = queryParams?.profile ?? inner?.['Professional Profile URL'] ?? inner?.Email;
+  if (typeof profile === 'string' && profile) {
+    const person = mockEnrichedPerson(profile);
+    return JSON.stringify({ mock: true, ...person });
+  }
+  return null;
+}
+
+/** Deterministic people for a search, in the shape the search route returns. */
+function mockPeople(company: string, count: number, roles: string[]): Array<Record<string, string>> {
+  const slug = company.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const wanted = roles.length > 0 ? roles : ['Head of Customer Support', 'VP Operations'];
+  return Array.from({ length: count }, (_, i) => {
+    const title = wanted[i % wanted.length]!;
+    const name = `${company} Lead ${i + 1}`;
+    return {
+      name,
+      headline: title,
+      title,
+      url: `https://www.linkedin.com/in/${slug}-lead-${i + 1}`,
+      company,
+      location: 'United States',
+    };
+  });
+}
+
+/** Deterministic enriched person for a profile URL or email, with a work email. */
+function mockEnrichedPerson(profile: string): Record<string, string> {
+  const handle = profile.includes('@')
+    ? profile.split('@')[0]!
+    : (profile.split('/').filter(Boolean).pop() ?? 'lead');
+  const name = handle.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  const domain = profile.includes('@') ? profile.split('@')[1]! : 'example.com';
+  return {
+    name,
+    title: 'Head of Customer Support',
+    url: profile.includes('linkedin.com') ? profile : `https://www.linkedin.com/in/${handle}`,
+    email: `${handle}@${domain}`,
+  };
 }
 
 /**

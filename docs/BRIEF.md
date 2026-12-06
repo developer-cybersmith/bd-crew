@@ -21,8 +21,8 @@ Supersedes v1 scope (withdrawn). RULE: no employer branding anywhere in this ent
 1. **Client pays the crew over x402** (seller endpoint, USA₮/USDC on Celo mainnet) to commission the cohort build. MANAGER accepts the job + budget.
 2. **MANAGER** operates from an **Altana smart wallet** under a session key Ravi granted: $25 cap, allowlist = x402 facilitator + stablecoin contracts, 48h expiry, one-tx revocation.
 3. **ENRICHMENT** scores neobank/card-processor candidates against the ICP-fit gate (signals: digital-first card product, high support-call exposure, hiring support/collections roles, funding stage) — paying per-request over **x402** for inference/data via the buy marketplace, inside the cap.
-4. The crew needs person-level contact data → **MANAGER signs into the data vendor's dashboard through an Agent Vault vaulted login** (mock tokens in; real email/password/TOTP substituted inside the vault). The login returns a non-secret session handle.
-5. **PEOPLE FINDER** **buys the contacts from the vendor's paid route with the Agent Vault agent wallet** (capped, merchant-allowlisted, kill-switchable; the crew holds no card, key or password), scoped to the vault session. No session handle → no data.
+4. The crew needs person-level contact data → **MANAGER signs into the data vendor's dashboard through an Agent Vault vaulted login** (mock tokens in; real email/password/TOTP substituted inside the vault). The login returns a non-secret session handle, and the crew refuses to buy without it.
+5. **PEOPLE FINDER** **buys employee data from Buy's real x402 routes with the Agent Vault agent wallet** (capped, merchant-allowlisted, kill-switchable; the crew holds no funds, card, key or password): a paid people search, then a paid enrich per person. No wallet → the 402 is never settled → no data.
 6. **MESSENGER** drafts personalized first touches into a review queue (nothing auto-sends). Ravi approves; one real outreach goes out (channel TBD — §11). Run closes with receipts: tagged mainnet txs, x402 settlements, checkout receipt, and the two kill moments — Vault kill switch + Altana revocation — on camera.
 
 **Problem framing (for README/video):** Agents that work for businesses must (a) read untrusted web content — every prospect page is a prompt-injection vector — so they must hold zero real credentials (Agent Vault); and (b) spend money unsupervised — so the limit must be enforced onchain, not in a prompt (Altana).
@@ -34,7 +34,7 @@ Supersedes v1 scope (withdrawn). RULE: no employer branding anywhere in this ent
 ## 2. Track mapping + judging weights
 
 **Agent Vault track** (integration 30% · innovation 30% · named user + real job 25% · real use 15%):
-- Integration depth = two Vault primitives chained on ONE vendor (vaulted login → session-scoped agent-wallet purchase) + x402 onchain payment alongside (track requirement). The login is load-bearing: the vendor scopes the data to the signed-in account.
+- Integration depth = two Vault primitives chained (vaulted login → agent-wallet payment of Buy's real x402 data routes) + x402 onchain payment alongside (track requirement). Load-bearing: the crew holds no funds, card or key, so only the vault wallet can settle the 402; and the crew refuses to buy without the login.
 - Innovation = the purchase fills the engine's own documented gap (contact data), not a toy checkout.
 - Named user = Ravi, real job = a real cohort delivered.
 

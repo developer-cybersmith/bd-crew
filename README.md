@@ -11,9 +11,10 @@ It is itself open for business: clients commission a cohort by paying over **x40
   1. a **vaulted login** to the data vendor's dashboard (mock tokens in, real
      email/password/TOTP substituted by the vault), which returns a non-secret
      session handle, and
-  2. an **agent-wallet purchase** of the contact data, scoped to that session.
-  Remove the vault and the crew has no session handle and no card, so the vendor
-  refuses the data.
+  2. an **agent-wallet payment** of the contact data from Buy's real x402 routes.
+  The crew holds no funds, no card and no key, so only the vault wallet can settle
+  the 402: remove the vault and the data is never served. The crew also refuses to
+  buy without a live vault session.
 - **Altana** — the crew's on-chain spending authority: a session-key wallet with an
   on-chain spend cap, a call allowlist and an expiry. The cap is enforced on-chain
   for every transaction the Altana wallet signs (the x402 inference payments and
@@ -26,7 +27,7 @@ The crew uses two rails because the two sponsors own two different things:
 
 | Rail | Who holds it | What it pays for | Why it is the only way |
 |---|---|---|---|
-| Agent Vault card rail | the vault (crew holds no card) | the vendor's contact data | no card **and** no session handle → no data |
+| Agent Vault wallet rail | the vault (crew holds no card, key or funds) | Buy's x402 data routes | no vault → the 402 is never settled → no data |
 | Altana wallet rail | the session key (on-chain cap) | x402 inference + any transfer | no session key → no on-chain spend, no client cap |
 
 The local budget guard that gates the vault spend is **clamped to the Altana
@@ -35,13 +36,32 @@ budget. Be precise about what that is: the chain enforces the cap only on
 transactions signed by the Altana wallet; for the vault's off-chain data purchase
 the clamp is a **local mirror** of the cap, not on-chain enforcement.
 
+### Employee enrichment over Buy's real routes
+
+The people finder does not scrape. It buys employee data from Buy's published x402
+routes (read from `GET https://gateway.usebuy.ai/v1/catalog`), in two paid steps:
+
+| Step | Route | Input → output | Price |
+|---|---|---|---|
+| Search | `monid.linkedin.ploid.linkedin-search` | company + ICP roles → people | $0.023 / $0.103 / $0.203 (1 / 5 / 10 results) |
+| Enrich | `monid.linkedin.contactout.v1-linkedin-enrich-work-email` | profile URL → profile + work email | $0.523 per call |
+| Enrich (cheaper) | `monid.linkedin.clay.enrichment-person` | profile URL or email → profile + history | $0.067 per call |
+
+Each call is an HTTP 402 the vault wallet answers. An unpaid request returns the
+402 and **no data** (reproduce: `curl -s -o /dev/null -w '%{http_code}' -X POST
+https://gateway.usebuy.ai/v1/social/linkedin/tools/ploid-linkedin-search` → `402`).
+`monid.linkedin.apify.harvestapi-linkedin-company-employees` would do it in one
+call but Buy lists it as unavailable, so the crew does not depend on it.
+`src/integrations/buy/routes.ts` holds the route specs and the pure body builders;
+`src/agents/people_finder/vault_data.ts` runs the two steps.
+
 ## The crew
 
 | Agent | Responsibility | Code |
 |---|---|---|
 | Manager | Orchestrator; holds the Altana session key; ERC-8004-registered; applies the ERC-8021 attribution tag. | `src/agents/manager/orchestrator.ts` |
 | Enrichment | ICP-fit scoring; pays per-request over x402 for inference/data. | `src/agents/enrichment/score.ts` |
-| People finder | Contact discovery: vaulted login to the vendor, then a vault-wallet purchase scoped to that session. | `src/agents/people_finder/vault_data.ts` |
+| People finder | Employee enrichment: vaulted login, then a paid search + a per-person enrich over Buy's x402 routes. | `src/agents/people_finder/vault_data.ts` |
 | Messenger | First-touch drafts into a review queue only — never auto-sends. | `src/agents/messenger/draft.ts` |
 
 ## Architecture
@@ -55,9 +75,9 @@ client ──x402 (USDC/USA₮, Celo mainnet)──▶ seller endpoint (src/inte
                             ▼              ▼               ▼               ▼
                     ENRICHMENT      Agent Vault      PEOPLE FINDER     MESSENGER
                  x402 paid calls   vaulted login    vaulted login →   drafts → review
-                 (buyer loop)      + vault wallet   vault wallet      queue (human sends)
-                                   payment          payment scoped
-                                                    to the session
+                 (buyer loop)      + vault-wallet   paid search +     queue (human sends)
+                                   payment          per-person enrich
+                                                    on Buy routes
                             └──────────────┴───────────────┴───────────────┘
                                               ▼
                                   cohort report + evidence ledger
@@ -69,19 +89,21 @@ client ──x402 (USDC/USA₮, Celo mainnet)──▶ seller endpoint (src/inte
 |---|-------|---------|----------|----------|
 | 1 | TODO: ERC-8004 agent registration | — | — | — |
 | 2 | TODO: x402 paid inference call | — | — | n/a |
-| 3 | TODO: Agent Vault card purchase | — | — | n/a |
+| 3 | TODO: Agent Vault wallet payment for contact data (Buy route) | — | — | n/a |
 | 4 | TODO: Altana session-key spend (cap enforced) | — | — | n/a |
 
 Judges verify every row from the public Celo RPC — see [evidence/README.md](evidence/README.md) and [`scripts/verify.sh`](scripts/verify.sh) (read-only, no API key).
 
 ## Compliance and data
 
-Person-level contact data is **bought** from a commercial vendor's authenticated
-API — **Hunter.io** Domain Search by default — and nothing is scraped. The crew
-minimises (only the ICP's roles, only domains that passed), never auto-sends
-(every draft is human-approved), and honours the vendor's terms. The full basis —
-controller, lawful basis, a legitimate-interests balancing test, retention and the
-vendor-fallback order — is in [docs/DATA_SOURCING.md](docs/DATA_SOURCING.md).
+Person-level contact data is **bought**, never scraped. The default path buys it
+from **Buy's hosted vendor routes** (Ploid people search + ContactOut/Clay
+enrichment); when the vault path is off, the fallback is **Hunter.io** Domain
+Search. The crew minimises (only the ICP's roles, only companies that passed),
+never auto-sends (every draft is human-approved), and honours the vendors' terms.
+The full basis — controller, lawful basis, a legitimate-interests balancing test,
+retention and the vendor order — is in
+[docs/DATA_SOURCING.md](docs/DATA_SOURCING.md).
 
 ## Attribution
 
