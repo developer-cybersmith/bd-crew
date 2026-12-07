@@ -186,12 +186,12 @@ async function main(): Promise<void> {
 
   const identities = await checkIdentities(nets);
 
-  // The tag gate covers spend and registration txs. The session-grant tx is a
-  // relay-internal setup operation the SDK submits without any client-side
-  // call data, so it cannot carry the ERC-8021 tag; its `tagged` value is
-  // informational and it is not counted as a failure. Every tx that moves
-  // client money — registrations, approvals, spends, revocations — is gated.
-  const TAG_NOT_REQUIRED = new Set(['altana-session-grant', 'note']);
+  // The tag gate covers spend and registration txs. The session grant and the
+  // revocation are relay-internal operations the SDK submits without any
+  // client-side call data, so they cannot carry the ERC-8021 tag; their
+  // `tagged` values are informational and are not counted as failures. Every
+  // tx that moves client money — registrations, approvals, spends — is gated.
+  const TAG_NOT_REQUIRED = new Set(['altana-session-grant', 'altana-revocation', 'note']);
   const failed = checks.filter(
     (c) =>
       c.status === 'failed' ||

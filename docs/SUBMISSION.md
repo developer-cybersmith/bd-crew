@@ -59,7 +59,7 @@ Create with `loops project create`, then `loops project update` as assets land.
   Every spend/registration/approval tx carries the ERC-8021 tag celo_5f0b106befcc.
   The grant tx itself is relay-submitted setup the SDK cannot tag; no client money moves in it.
   x402 spend is evidenced payer-side (settlement tx + Transfer event) — x402 payments carry no tag by design.
-  Revoke: one transaction (`npm run altana:setup -- --revoke`), shown at the end of the demo.
+  Revoke tx: 0xc6ac27b69b5ee2d10cfc8946bc063a535100c12363b539e12e6f5a3d6b4e70b8 (one transaction kills the session; `npm run altana:setup -- --revoke`).
   ```
 - **Agent Vault: Online & Onchain Checkouts track details** (`--answer "Agent Vault: Online & Onchain Checkouts track details=..."`):
 
