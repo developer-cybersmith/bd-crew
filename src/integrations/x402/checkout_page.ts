@@ -101,23 +101,11 @@ export function checkoutPage(state: CheckoutState): string {
   .note { color:var(--muted); font-size:12px; margin-top:16px; line-height:1.55; }
   .spacer { height:6px; }
   footer { margin-top:28px; color:#64748b; font-size:12px; }
-  .crew { display:none; margin-top:20px; }
-  .crew.show { display:block; }
-  ol.crew-steps { list-style:none; margin:0; padding:0; }
-  ol.crew-steps li { display:grid; grid-template-columns:190px 1fr; gap:14px; padding:16px 0;
-    border-bottom:1px solid #16233a; }
-  ol.crew-steps li:last-child { border-bottom:0; }
-  ol.crew-steps .who .name { font-weight:650; font-size:14px; }
-  ol.crew-steps .who .id { display:inline-block; margin-top:6px; font-size:11px; color:var(--muted);
-    border:1px solid var(--line); border-radius:999px; padding:2px 9px; }
-  ol.crew-steps .who .tx { display:block; margin-top:6px; font-size:11px; color:#64748b; }
-  ol.crew-steps .who .tx a { color:#64748b; }
-  ol.crew-steps .work .t { font-size:13.5px; color:var(--muted); margin-bottom:6px; }
-  ol.crew-steps .work ul { margin:0; padding-left:18px; font-size:13px; }
-  ol.crew-steps .work li { margin:3px 0; }
-  .handoff { margin-top:10px; font-size:12.5px; color:#86efac; }
-  .handoff .arrow { color:var(--accent); font-weight:700; }
-  @media (max-width:720px) { ol.crew-steps li { grid-template-columns:1fr; gap:8px; } }
+  .runlink { display:none; margin-top:14px; }
+  .runlink.show { display:block; }
+  .runlink a { display:inline-block; background:var(--accent); color:#04121f; font-weight:650;
+    font-size:14px; border-radius:10px; padding:10px 18px; text-decoration:none; }
+  .runlink a:hover { filter:brightness(1.1); }
 </style></head>
 <body><div class="wrap">
   <header>
@@ -188,17 +176,12 @@ export function checkoutPage(state: CheckoutState): string {
         <li data-state="idle"><span class="dot">4</span><div class="body"><div class="t">Run the paid work</div><div class="d">Only after settlement: score, source, enrich, draft.</div></div></li>
       </ol>
       <div class="result" id="result"></div>
+      <div class="runlink" id="runlink"><a id="runlink-a" href="#">See the full run — every agent's work, contacts and drafts &rarr;</a></div>
       <p class="note">
         The payer is a server-side testnet wallet on ${esc(state.network)}. It signs off-chain and needs no gas;
         the x402 facilitator submits the transfer. This page is a demo surface — it never invents a hash.
       </p>
     </section>
-  </div>
-
-  <div class="card crew" id="crew">
-    <h2>The crew — four registered agents, one handoff chain</h2>
-    <ol class="crew-steps" id="crew-steps"></ol>
-    <p class="note">Every agent above is registered on-chain (ERC-8004 identity registry, Celo Sepolia); the badge is its agent ID and the tx that registered it. Handoffs pass plain data only — the crew never holds credentials, a card, or a key.</p>
   </div>
 
   <footer>BD Crew · x402 seller · <span class="mono">${esc(state.assetAddress)}</span></footer>
@@ -241,29 +224,6 @@ function escHtml(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-function renderCrew(stages) {
-  const crew = document.getElementById('crew');
-  const list = document.getElementById('crew-steps');
-  list.innerHTML = '';
-  for (const s of stages) {
-    const li = document.createElement('li');
-    const work = (s.work || []).map((w) => '<li>' + escHtml(w) + '</li>').join('');
-    const handoff = s.handoffTo
-      ? '<div class="handoff"><span class="arrow">&rarr;</span> hands to <b>' + escHtml(s.handoffTo) + '</b>: ' + escHtml(s.handoffWhat || '') + '</div>'
-      : '';
-    li.innerHTML =
-      '<div class="who"><div class="name">' + escHtml(s.agent) + '</div>' +
-      '<div class="id">ERC-8004 agent ' + escHtml(s.agentId) + '</div>' +
-      (s.txHash && s.txHash.length > 12
-        ? '<div class="tx mono"><a href="https://celo-sepolia.blockscout.com/tx/' + escHtml(s.txHash).replace('…','') + '" target="_blank" rel="noreferrer">reg tx ' + escHtml(s.txHash) + '</a></div>'
-        : '') +
-      '</div>' +
-      '<div class="work"><div class="t">' + escHtml(s.title) + '</div><ul>' + work + '</ul>' + handoff + '</div>';
-    list.appendChild(li);
-  }
-  crew.classList.add('show');
-}
-
 payBtn.addEventListener('click', async () => {
   resetSteps();
   payBtn.disabled = true;
@@ -302,7 +262,10 @@ payBtn.addEventListener('click', async () => {
 
     const tx = data.settlement?.txHash;
     const r = data.result || {};
-    renderCrew(data.pipeline || []);
+    if (data.runUrl) {
+      document.getElementById('runlink').classList.add('show');
+      document.getElementById('runlink-a').href = data.runUrl;
+    }
     result.innerHTML =
       '<h2 style="margin-top:18px">Settled</h2>' +
       '<div class="kv"><span>Settlement tx</span><span class="mono">' +

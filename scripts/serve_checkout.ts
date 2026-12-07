@@ -15,12 +15,15 @@
 import { Hono } from 'hono';
 import { serve } from '@hono/node-server';
 import { createPublicClient, http, erc20Abi, getAddress } from 'viem';
+import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { loadEnv, optional } from '../src/lib/env.ts';
 import { Logger } from '../src/lib/log.ts';
 import { PolicyError } from '../src/lib/errors.ts';
 import { resolveNetwork, resolveToken, explorerTx } from '../src/lib/network.ts';
 import { quote, guard, pay, extractPriceUsd } from '../src/integrations/x402/buyer.ts';
 import { checkoutPage } from '../src/integrations/x402/checkout_page.ts';
+import { crewPage, type CrewView } from '../src/integrations/x402/crew_page.ts';
 import { accountFromPrivateKey } from '../src/lib/wallet.ts';
 
 const log = new Logger('checkout');
@@ -31,113 +34,6 @@ interface TraceStep {
   detail: string;
 }
 
-/** One registered agent's work and its handoff, for the crew panel. */
-interface PipelineStage {
-  agent: string;
-  agentId: string;
-  txHash: string;
-  title: string;
-  work: string[];
-  handoffTo?: string;
-  handoffWhat?: string;
-}
-
-const short = (hash: string) => `${hash.slice(0, 10)}…`;
-
-/** Full agent identity lookup; the page truncates hashes for display. */
-const full = (a: { agentId?: string; txHash?: string } | undefined) => ({ agentId: a?.agentId ?? 'unregistered', txHash: a?.txHash ?? '' });
-
-/**
- * Turn the cohort report into the four registered agents' work and the
- * handoffs between them. Built from the report only — nothing is invented.
- */
-function pipelineFrom(result: {
-  cohortId?: string;
-  agents?: Array<{ role: string; agentId: string; txHash: string }>;
-  scored?: Array<{ domain: string; fitScore: number; band: string; pass: boolean }>;
-  qualified?: number;
-  purchases?: Array<{ what: string; amountUsd?: number; vendor?: string; phase?: string; txHash?: string }>;
-  contactList?: Array<{ name: string; title?: string; domain: string }>;
-  vaultSession?: { handle?: string };
-  drafts?: Array<{ draftId: string; to: { name: string }; subject: string }>;
-  budgetRemainingUsd?: number;
-}): PipelineStage[] {
-  const ids = new Map((result.agents ?? []).map((a) => [a.role, a]));
-  const role = (name: string) => {
-    const a = ids.get(name);
-    return { agentId: a?.agentId ?? 'unregistered', txHash: short(a?.txHash ?? '') };
-  };
-
-  const scored = result.scored ?? [];
-  const purchases = result.purchases ?? [];
-  const search = purchases.filter((p) => p.phase === 'search');
-  const enrich = purchases.filter((p) => p.phase === 'enrich');
-  const groups = new Map<string, { count: number; amount: number }>();
-  for (const p of enrich) {
-    const key = `${p.vendor ?? 'vendor'} @ $${p.amountUsd ?? 0}`;
-    const g = groups.get(key) ?? { count: 0, amount: 0 };
-    g.count += 1;
-    g.amount += p.amountUsd ?? 0;
-    groups.set(key, g);
-  }
-  const enrichLine = [...groups.entries()]
-    .map(([key, g]) => `${g.count} enrich via ${key} each = $${g.amount.toFixed(2)}`)
-    .join('; ');
-
-  const manager = full(ids.get('manager'));
-  const stages: PipelineStage[] = [
-    {
-      agent: 'manager',
-      ...manager,
-      title: 'Orchestrator — runs the pipeline, owns the session wallet',
-      work: [
-        `took the paid job (cohort ${result.cohortId ?? '?'})`,
-        `commission budget $${(25 - (result.budgetRemainingUsd ?? 0)).toFixed(3)} spent of $25, $${(result.budgetRemainingUsd ?? 0).toFixed(3)} left`,
-        purchases.length > 0 ? `checked and committed ${purchases.length} paid purchases` : 'no paid purchases this run',
-      ],
-      handoffTo: 'enrichment',
-      handoffWhat: 'the candidate companies, with the ICP rubric',
-    },
-    {
-      agent: 'enrichment',
-      ...full(ids.get('enrichment')),
-      title: 'Scores each company against the ICP rubric',
-      work: [
-        ...scored.slice(0, 3).map((s) => `${s.domain} — fit ${s.fitScore}, ${s.band}${s.pass ? ', qualified' : ', rejected'}`),
-        ...(scored.length > 3 ? [`…and ${scored.length - 3} more`] : []),
-        `${result.qualified ?? scored.filter((s) => s.pass).length} of ${scored.length} passed the threshold`,
-      ],
-      handoffTo: 'people_finder',
-      handoffWhat: 'qualified domains, plus the vault session handle (never credentials)',
-    },
-    {
-      agent: 'people_finder',
-      ...full(ids.get('people_finder')),
-      title: 'Signs in through Agent Vault, buys people data',
-      work: [
-        `vaulted login ${result.vaultSession?.handle ?? '—'} (the vault substitutes the credentials; the crew holds none)`,
-        search.length > 0
-          ? `${search.length} search call${search.length === 1 ? '' : 's'} via ${search[0]?.vendor ?? 'vendor'} — $${search.reduce((s, p) => s + (p.amountUsd ?? 0), 0).toFixed(3)}`
-          : 'no search call this run',
-        enrichLine || 'no enrich calls this run',
-        `${result.contactList?.length ?? 0} contacts found`,
-      ],
-      handoffTo: 'messenger',
-      handoffWhat: 'contacts joined with each company\u2019s fit signals',
-    },
-    {
-      agent: 'messenger',
-      ...full(ids.get('messenger')),
-      title: 'Drafts first touches; a human approves every send',
-      work: [
-        `${result.drafts?.length ?? 0} drafts queued for review, status pending_review`,
-        result.drafts?.[0] ? `example: “${result.drafts[0].subject}” to ${result.drafts[0].to.name}` : 'no drafts this run',
-        'nothing is ever sent without a human approval',
-      ],
-    },
-  ];
-  return stages;
-}
 
 async function main(): Promise<void> {
   loadEnv();
@@ -211,6 +107,66 @@ async function main(): Promise<void> {
       priceUsd,
       keyPlaceholder,
     });
+  });
+
+  app.get('/run', async (c) => {
+    const cohortsDir = resolve(process.cwd(), '.state', 'cohorts');
+    const cohorts = existsSync(cohortsDir)
+      ? readdirSync(cohortsDir)
+          .filter((f) => f.endsWith('.json'))
+          .map((f) => f.replace(/\.json$/, ''))
+          .sort()
+          .reverse()
+      : [];
+    const requested = c.req.query('cohort');
+    const cohortId = requested && cohorts.includes(requested) ? requested : cohorts[0];
+
+    if (!cohortId) {
+      return c.html(
+        '<p style="font:15px system-ui;color:#94a3b8;padding:40px">No run records yet. Pay for a cohort on the <a style="color:#38bdf8" href="/">checkout page</a> first.</p>',
+      );
+    }
+
+    // The run record is the single source: nothing on the page is invented.
+    const raw = JSON.parse(readFileSync(resolve(cohortsDir, `${cohortId}.json`), 'utf8')) as Record<string, unknown>;
+    const drafts = (raw.drafts as Array<Record<string, unknown>>) ?? [];
+    const vault = (raw.vaultSession as { handle?: string } | undefined)?.handle;
+    const settlements = existsSync(resolve(process.cwd(), '.state', 'settlements.json'))
+      ? (JSON.parse(readFileSync(resolve(process.cwd(), '.state', 'settlements.json'), 'utf8')) as Record<
+          string,
+          { txHash: string; payer: string; priceUsd?: number }
+        >)
+      : {};
+    const settlement = settlements[cohortId];
+
+    const view: CrewView = {
+      cohortId,
+      icp: String(raw.icp ?? ''),
+      createdAt: String(raw.createdAt ?? ''),
+      settlementTx: settlement?.txHash,
+      payer: settlement?.payer,
+      priceUsd: settlement?.priceUsd !== undefined ? String(settlement.priceUsd) : undefined,
+      budgetRemainingUsd: Number(raw.budgetRemainingUsd ?? 0),
+      vaultSession: vault,
+      agents: (raw.agents as CrewView['agents']) ?? [],
+      scored: (raw.scored as CrewView['scored']) ?? [],
+      contacts: (raw.contacts as CrewView['contacts']) ?? [],
+      drafts: drafts.map((d) => {
+        const to = d.to as { name: string; title: string; company: string } | undefined;
+        return {
+          draftId: String(d.draftId ?? ''),
+          name: to?.name ?? 'unknown',
+          title: to?.title ?? '',
+          company: to?.company ?? '',
+          subject: String(d.subject ?? ''),
+          body: String(d.body ?? ''),
+          groundedIn: (d.groundedIn as string[]) ?? [],
+          status: String(d.status ?? 'pending_review'),
+        };
+      }),
+      purchases: (raw.purchases as CrewView['purchases']) ?? [],
+    };
+    return c.html(crewPage(view, cohorts));
   });
 
   app.post('/api/pay', async (c) => {
@@ -317,13 +273,24 @@ async function main(): Promise<void> {
     const balanceAfter = await usdcBalance().catch(() => balanceBefore);
     log.info('checkout paid', { txHash: paid.txHash, icp, limit, price });
 
+    // Remember the settlement for the crew page: the run record holds the work,
+    // the payment receipt completes the picture.
+    const cohortId = String(result.cohortId ?? '');
+    if (cohortId && paid.txHash) {
+      const file = resolve(process.cwd(), '.state', 'settlements.json');
+      const all = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>) : {};
+      all[cohortId] = { txHash: paid.txHash, payer: payer.address, priceUsd: price };
+      mkdirSync(resolve(process.cwd(), '.state'), { recursive: true });
+      writeFileSync(file, `${JSON.stringify(all, null, 2)}\n`, 'utf8');
+    }
+
     return c.json({
       ok: true,
       trace,
       priceUsd: price,
       settlement: { txHash: paid.txHash, explorer: explorerTx(net, paid.txHash ?? '') },
       result,
-      pipeline: pipelineFrom(result),
+      runUrl: cohortId ? `/run?cohort=${encodeURIComponent(cohortId)}` : undefined,
       balanceBefore,
       balanceAfter: balanceAfter.toFixed(2),
     });
