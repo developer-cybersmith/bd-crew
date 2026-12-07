@@ -3,7 +3,7 @@
 Date: 6 Dec 2026 · Owners: Ravi Agrawal + Jayesh
 Event: loops.house/agents-open-for-business · Submissions close **Mon 7 Dec 2026 09:00 GMT (14:30 IST)**
 Tracks: **Agent Vault (Self)** + **Altana Smart Agentic Wallets** (one project, both tracks; win cap 2)
-Repo: github.com/xragrawal/outreach-engine (PRIVATE until registration; flip to public AT registration, never rename after)
+Repo: github.com/xragrawal/bd-crew (PRIVATE until submission; flip to public BEFORE submitting, never rename after)
 Supersedes v1 scope (withdrawn). RULE: no employer branding anywhere in this entry — repo, video, or submission text.
 
 ---

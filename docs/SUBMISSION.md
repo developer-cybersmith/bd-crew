@@ -8,7 +8,7 @@ Create with `loops project create`, then `loops project update` as assets land.
 
 - **name:** `BD Crew`
 - **tagline:** `An autonomous prospecting crew for hire — it pays its own way over x402 and holds no credentials.`
-- **repoUrl:** `https://github.com/xragrawal/outreach-engine`
+- **repoUrl:** `https://github.com/xragrawal/bd-crew`
 - **description:**
 
   ```
@@ -87,7 +87,7 @@ Create with `loops project create`, then `loops project update` as assets land.
 loops project create --event agents-open-for-business \
   --name "BD Crew" \
   --tagline "An autonomous prospecting crew for hire — it pays its own way over x402 and holds no credentials." \
-  --repoUrl "https://github.com/xragrawal/outreach-engine" \
+  --repoUrl "https://github.com/xragrawal/bd-crew" \
   --description "$(cat docs/SUBMISSION.description.txt)" \
   --answer "Attribution tag=celo_d81fe0631c2d"
 
@@ -100,4 +100,4 @@ loops project update --event agents-open-for-business \
 ```
 
 Before creating: flip the repo PUBLIC (registration = the point of no return) and
-keep the name `outreach-engine` forever.
+keep the repo name `bd-crew` forever.
