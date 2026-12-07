@@ -21,14 +21,17 @@ loops project get --event agents-open-for-business
 Read `celo.attributionTag` from the output. For this entry it is:
 
 ```
-celo_d81fe0631c2d
+celo_5f0b106befcc
 ```
 
 Put it in `.env`:
 
 ```bash
-CELO_ATTRIBUTION_TAG=celo_d81fe0631c2d
+CELO_ATTRIBUTION_TAG=celo_5f0b106befcc
 ```
+
+Note: Loops issues the tag per builder account at enrollment. If you enroll
+from your own account, use the tag `loops project get` prints for you.
 
 Then tell the crew about your X handles:
 

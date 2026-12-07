@@ -99,11 +99,11 @@ the public RPC.
 
 | # | Claim | Tx hash |
 |---|-------|---------|
-| 1 | ERC-8004 registrations: manager 10316, enrichment 10317, people_finder 10318, messenger 10319 | `0xc79d5d86`, `0xf290fb24`, `0x17c038bc`, `0x3582e3e6` — all tagged |
-| 2 | Altana session granted to the Manager: $50/day USDC cap, allowlist, 48h expiry | `0x9129d611f908915cccd23eacb814b45cb5a258af4f262d86629f608464f0f07f` |
-| 3 | x402 approvals for the session (USDC checker, Permit2 checker, Permit2 allowance) — tagged | `0x9c2419e1`, `0xf19c52e7`, `0x992d0293` |
+| 1 | ERC-8004 registrations: manager 10329, enrichment 10330, people_finder 10331, messenger 10332 | `0x47d4b373cc0f6ec3a2c65dce333e0f60f0e362e5f5a42203f6dcf0283ffbb935`, `0x9cb662a1d1b29603f08e8ae710f2adb7f97cf6caefd7539c44086391e98729ca`, `0x6e4d661331d8a516613bf28c3146997e29a3f6f04b11886cc31f526c65d8ecf4`, `0x5f39bc3c3dfb0b48d9ca8b18c199931f30434049bebb7d7852bc7783f3015ed3` — all tagged |
+| 2 | Altana session granted to the Manager: $50/day USDC cap, allowlist, expires 2026-12-09 07:56 UTC | `0x7f5bb90b75ec09206e71046fb911bf0c930fb60d7b2e0e382a8aca58f002ca36` |
+| 3 | x402 approvals for the session (USDC checker, Permit2 checker, Permit2 allowance) — tagged | `0x68e91981963a2b74da0260098b1fc08330cd91435a61dc1e8c1048465077f2c3`, `0x7d536c46e4fa6e967b891cf11d21ccd66d77bf9862a22b352be2e520d5f032c1`, `0x5bbf02e06b12c5ce9aaa55634f098883b2715d6d2231de92def2b394e8b7e644` |
 | 4 | Buyer paid a real 0.25 USDC cohort fee over x402 (first mainnet cohort) | `0x48b9f6d58f19eeb60d24c1910d51f86a7c67ce6f7f529d354d92a9b370b80228` |
-| 5 | Second and third live mainnet cohorts (video takes) | `0x38a0aa99…`, `0xfcb7df6b…` |
+| 5 | Second and third live mainnet cohorts (video takes) | `0x38a0aa99d3d3ec4a1bc5d9c90a169893d51fac2fb218930f072d233cc503d167`, `0xfcb7df6b6ba774b5674a73c2c827d8fb74013d51a89264063871927f693efaf7` |
 
 Full ledger: `evidence/rows.jsonl` (241 rows across the testnet rehearsals and
 the mainnet run). Judges verify every row from the public Celo RPC — see

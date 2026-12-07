@@ -43,8 +43,8 @@ Create with `loops project create`, then `loops project update` as assets land.
 - **Team contacts** (`--answer "Team contacts=..."`): `TODO` — name, email, Telegram, X for each member.
 - **Region** (`--answer "Region=..."`): `TODO`
 - **Payout wallet on Celo** (`--answer "Payout wallet on Celo=<addr>"`): `TODO`
-- **ERC-8004 agent ID** (`--answer "ERC-8004 agent ID=<id>"`): manager **10316** (mainnet; also enrichment 10317, people_finder 10318, messenger 10319 — see `.state/agents.mainnet.json`).
-- **Attribution tag** (`--answer "Attribution tag=celo_d81fe0631c2d"`): `celo_d81fe0631c2d`
+- **ERC-8004 agent ID** (`--answer "ERC-8004 agent ID=<id>"`): manager **10329** (mainnet; also enrichment 10330, people_finder 10331, messenger 10332 — see `.state/agents.mainnet.json`).
+- **Attribution tag** (`--answer "Attribution tag=celo_5f0b106befcc"`): `celo_5f0b106befcc`
 - **x402 PayTo address** (`--answer "x402 PayTo address=<addr>"`): `0xE4C3986c7CE8eEbAaF20FDd9fc42BAEF5686AE07`
 - **Named user** (`--answer "Named user=..."`): `TODO` — who uses it, the job it does, where volume came from.
 - **buy transaction hashes** (`--answer "buy transaction hashes=..."`): x402 settlements the crew earned: `0x48b9f6d58f19eeb60d24c1910d51f86a7c67ce6f7f529d354d92a9b370b80228`, `0x38a0aa99d3d3ec4a1bc5d9c90a169893d51fac2fb218930f072d233cc503d167`, `0xfcb7df6b6ba774b5674a73c2c827d8fb74013d51a89264063871927f693efaf7` (Celo mainnet).
@@ -52,10 +52,11 @@ Create with `loops project create`, then `loops project update` as assets land.
 
   ```
   Wallet: 0xE4C3986c7CE8eEbAaF20FDd9fc42BAEF5686AE07 (Celo mainnet, non-custodial, owner = the operator)
-  Session limits: $50/day USDC cap; call allowlist = USDC + Permit2; expiry 2026-12-09 06:46 UTC.
-  Grant tx: 0x9129d611f908915cccd23eacb814b45cb5a258af4f262d86629f608464f0f07f
-  Approvals (tagged): 0x9c2419e1…8255, 0xf19c52e7…1f58, 0x992d0293…36da
-  Every spend/registration/approval tx carries the ERC-8021 tag celo_d81fe0631c2d.
+  Session limits: $50/day USDC cap; call allowlist = USDC + Permit2; expiry 2026-12-09 07:56 UTC.
+  Grant tx: 0x7f5bb90b75ec09206e71046fb911bf0c930fb60d7b2e0e382a8aca58f002ca36
+  Approvals (tagged): 0x68e91981963a2b74da0260098b1fc08330cd91435a61dc1e8c1048465077f2c3, 0x7d536c46e4fa6e967b891cf11d21ccd66d77bf9862a22b352be2e520d5f032c1, 0x5bbf02e06b12c5ce9aaa55634f098883b2715d6d2231de92def2b394e8b7e644
+  ERC-8004 identities (tagged): manager 10329, enrichment 10330, people_finder 10331, messenger 10332.
+  Every spend/registration/approval tx carries the ERC-8021 tag celo_5f0b106befcc.
   The grant tx itself is relay-submitted setup the SDK cannot tag; no client money moves in it.
   x402 spend is evidenced payer-side (settlement tx + Transfer event) — x402 payments carry no tag by design.
   Revoke: one transaction (`npm run altana:setup -- --revoke`), shown at the end of the demo.
@@ -89,7 +90,7 @@ loops project create --event agents-open-for-business \
   --tagline "An autonomous prospecting crew for hire — it pays its own way over x402 and holds no credentials." \
   --repoUrl "https://github.com/xragrawal/bd-crew" \
   --description "$(cat docs/SUBMISSION.description.txt)" \
-  --answer "Attribution tag=celo_d81fe0631c2d"
+  --answer "Attribution tag=celo_5f0b106befcc"
 
 # Later, as assets land:
 loops project update --event agents-open-for-business \
