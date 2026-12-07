@@ -225,7 +225,8 @@ npm run register -- --dry-run   # prints the plan; sends nothing
 npm run register                # four registrations, each tagged
 ```
 
-This writes `.state/agents.json` with the agent ids. Copy one id into the
+This writes `.state/agents.<network>.json` (one file per network) with the agent
+ids. Copy one id into the
 submission field **ERC-8004 agent ID**.
 
 ---

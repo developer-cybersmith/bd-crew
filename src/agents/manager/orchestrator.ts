@@ -224,9 +224,9 @@ export class Manager {
     return report;
   }
 
-  /** The crew's ERC-8004 identities on disk (`.state/agents.json`), for the report. */
+  /** The crew's ERC-8004 identities on disk (`.state/agents.<network>.json`), for the report. */
   private agentIdentities(): CohortReport['agents'] {
-    const path = resolve(process.cwd(), '.state/agents.json');
+    const path = resolve(process.cwd(), `.state/agents.${this.net.name}.json`);
     if (!existsSync(path)) return [];
     try {
       const reg = JSON.parse(readFileSync(path, 'utf8')) as {

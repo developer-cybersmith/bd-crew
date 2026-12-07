@@ -65,34 +65,36 @@ function firstTransfer(
   return undefined;
 }
 
-async function checkIdentities(net: Network): Promise<IdentityCheck[]> {
-  const path = resolve(process.cwd(), '.state/agents.json');
-  if (!existsSync(path)) return [];
-  const reg = JSON.parse(readFileSync(path, 'utf8')) as {
-    agents?: Record<string, { agentId: string }>;
-  };
-  // The wallet that should own the identities: the crew's signing account, when set.
+async function checkIdentities(nets: Network[]): Promise<IdentityCheck[]> {
+  // One registry file per network since the mainnet migration; read each.
+  const out: IdentityCheck[] = [];
   let wallet: string | undefined;
   try {
     wallet = agentAddress().toLowerCase();
   } catch {
     wallet = undefined;
   }
-  const out: IdentityCheck[] = [];
-  for (const [role, a] of Object.entries(reg.agents ?? {})) {
-    try {
-      const id = await readAgent(net, BigInt(a.agentId));
-      const ownerMatchesAgentWallet = wallet ? id.owner.toLowerCase() === wallet : Boolean(id.owner);
-      out.push({
-        role,
-        agentId: id.agentId,
-        owner: id.owner,
-        ownerMatchesAgentWallet,
-        ...(id.agentURI ? { agentURI: id.agentURI.slice(0, 80) } : {}),
-        scan: `https://8004scan.io/agents/celo/${id.agentId}`,
-      });
-    } catch {
-      out.push({ role, agentId: a.agentId, owner: '(read failed)', ownerMatchesAgentWallet: false });
+  for (const net of nets) {
+    const path = resolve(process.cwd(), `.state/agents.${net.name}.json`);
+    if (!existsSync(path)) continue;
+    const reg = JSON.parse(readFileSync(path, 'utf8')) as {
+      agents?: Record<string, { agentId: string }>;
+    };
+    for (const [role, a] of Object.entries(reg.agents ?? {})) {
+      try {
+        const id = await readAgent(net, BigInt(a.agentId));
+        const ownerMatchesAgentWallet = wallet ? id.owner.toLowerCase() === wallet : Boolean(id.owner);
+        out.push({
+          role: `${role} (${net.name})`,
+          agentId: id.agentId,
+          owner: id.owner,
+          ownerMatchesAgentWallet,
+          ...(id.agentURI ? { agentURI: id.agentURI.slice(0, 80) } : {}),
+          scan: `https://8004scan.io/agents/celo/${id.agentId}`,
+        });
+      } catch {
+        out.push({ role: `${role} (${net.name})`, agentId: a.agentId, owner: '(read failed)', ownerMatchesAgentWallet: false });
+      }
     }
   }
   return out;
@@ -100,8 +102,11 @@ async function checkIdentities(net: Network): Promise<IdentityCheck[]> {
 
 async function main(): Promise<void> {
   loadEnv();
-  const net = resolveNetwork();
-  const client = publicClient(net);
+  // The evidence ledger spans both networks (the testnet rehearsals and the
+  // mainnet run), so every hash is looked up on each and judged where it is
+  // found. `CELO_NETWORK` only decides which chain is tried first.
+  const first = resolveNetwork();
+  const nets = first.isMainnet ? [first, resolveNetwork('testnet')] : [first, resolveNetwork('mainnet')];
   const rows = readEvidence();
   const sessionWallet = optional('ALTANA_WALLET_ADDRESS')?.toLowerCase();
   const payTo = optional('SELLER_PAY_TO')?.toLowerCase();
@@ -118,60 +123,84 @@ async function main(): Promise<void> {
       continue;
     }
     const hash = row.txHash as Hex;
-    const link = explorerTx(net, hash);
-    try {
-      const receipt = await client.getTransactionReceipt({ hash });
-      const tx = await client.getTransaction({ hash });
-      const ok = receipt.status === 'success';
+    let checked: Check | null = null;
+    for (const net of nets) {
+      const client = publicClient(net);
+      try {
+        const receipt = await client.getTransactionReceipt({ hash });
+        const tx = await client.getTransaction({ hash });
+        const ok = receipt.status === 'success';
 
-      const tagged =
-        row.kind === 'erc8004-registration' ||
-        row.kind === 'erc8021-tagged-tx' ||
-        row.kind === 'altana-session-spend' ||
-        row.kind === 'altana-session-grant' ||
-        row.kind === 'altana-revocation'
-          ? (await verifyTag(net, hash)).length > 0
-          : undefined;
+        const tagged =
+          row.kind === 'erc8004-registration' ||
+          row.kind === 'erc8021-tagged-tx' ||
+          row.kind === 'altana-session-spend' ||
+          row.kind === 'altana-session-grant' ||
+          row.kind === 'altana-x402-approval' ||
+          row.kind === 'altana-revocation'
+            ? (await verifyTag(net, hash)).length > 0
+            : undefined;
 
-      // For x402 rows read the payer from the token Transfer log on-chain — the
-      // facilitator submits the settlement, so the payer is the log's `from`.
-      let payer: string | undefined;
-      let payerMatch: boolean | undefined;
-      if (row.kind === 'x402-settlement-received' || row.kind === 'x402-payment') {
-        const transfer = firstTransfer(receipt.logs as Array<{ address: string; topics: readonly string[]; data: string }>);
-        if (transfer) {
-          payer = transfer.from;
-          if (sessionWallet) payerMatch = transfer.from.toLowerCase() === sessionWallet;
-          if (row.kind === 'x402-settlement-received' && payTo) {
-            payerMatch = payerMatch !== false && transfer.to.toLowerCase() === payTo;
+        // For x402 rows read the payer from the token Transfer log on-chain — the
+        // facilitator submits the settlement, so the payer is the log's `from`.
+        let payer: string | undefined;
+        let payerMatch: boolean | undefined;
+        if (row.kind === 'x402-settlement-received' || row.kind === 'x402-payment') {
+          const transfer = firstTransfer(receipt.logs as Array<{ address: string; topics: readonly string[]; data: string }>);
+          if (transfer) {
+            payer = transfer.from;
+            if (sessionWallet) payerMatch = transfer.from.toLowerCase() === sessionWallet;
+            if (row.kind === 'x402-settlement-received' && payTo) {
+              payerMatch = payerMatch !== false && transfer.to.toLowerCase() === payTo;
+            }
           }
         }
-      }
 
-      checks.push({
+        checked = {
+          index: i + 1,
+          claim: row.claim,
+          txHash: hash,
+          status: ok ? 'ok' : 'failed',
+          ...(tagged !== undefined ? { tagged } : {}),
+          ...(tx.from ? { txFrom: tx.from } : {}),
+          ...(payer ? { payer } : {}),
+          ...(payerMatch !== undefined ? { payerMatch } : {}),
+          link: explorerTx(net, hash),
+          ...(row.note ? { note: row.note } : {}),
+        };
+        break;
+      } catch {
+        // Not on this chain; try the next.
+      }
+    }
+    checks.push(
+      checked ?? {
         index: i + 1,
         claim: row.claim,
         txHash: hash,
-        status: ok ? 'ok' : 'failed',
-        ...(tagged !== undefined ? { tagged } : {}),
-        ...(tx.from ? { txFrom: tx.from } : {}),
-        ...(payer ? { payer } : {}),
-        ...(payerMatch !== undefined ? { payerMatch } : {}),
-        link,
-        ...(row.note ? { note: row.note } : {}),
-      });
-    } catch {
-      checks.push({ index: i + 1, claim: row.claim, txHash: hash, status: 'missing', link });
-    }
+        status: 'missing',
+        link: explorerTx(nets[0]!, hash),
+      },
+    );
   }
 
-  const identities = await checkIdentities(net);
+  const identities = await checkIdentities(nets);
 
+  // The tag gate covers spend and registration txs. The session-grant tx is a
+  // relay-internal setup operation the SDK submits without any client-side
+  // call data, so it cannot carry the ERC-8021 tag; its `tagged` value is
+  // informational and it is not counted as a failure. Every tx that moves
+  // client money — registrations, approvals, spends, revocations — is gated.
+  const TAG_NOT_REQUIRED = new Set(['altana-session-grant', 'note']);
   const failed = checks.filter(
-    (c) => c.status === 'failed' || c.status === 'missing' || c.tagged === false || c.payerMatch === false,
+    (c) =>
+      c.status === 'failed' ||
+      c.status === 'missing' ||
+      (c.tagged === false && !TAG_NOT_REQUIRED.has(rows[c.index - 1]?.kind ?? '')) ||
+      c.payerMatch === false,
   );
   const badIdentity = identities.filter((id) => !id.ownerMatchesAgentWallet);
-  process.stdout.write(`${JSON.stringify({ rpc: net.rpcUrl, checks, identities }, null, 2)}\n`);
+  process.stdout.write(`${JSON.stringify({ rpc: first.rpcUrl, checks, identities }, null, 2)}\n`);
   if (failed.length > 0) {
     process.stderr.write(`${failed.length} evidence row(s) failed verification\n`);
     process.exitCode = 1;

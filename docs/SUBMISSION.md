@@ -33,40 +33,48 @@ Create with `loops project create`, then `loops project update` as assets land.
   real cohort build for a named operator, with every counted transaction tagged
   ERC-8021.
   ```
-- **videoUrl:** `TODO`
-- **screenshots:** `TODO` — at least one; a clean `npm run demo` transcript capture works.
-- **demoUrl:** `TODO` — the seller endpoint, or the demo transcript.
+- **videoUrl:** the uploaded `docs/assets/demo-mainnet.mp4` (mainnet take; the testnet cut `demo-testnet.mp4` is a second angle).
+- **screenshots:** `.state/cohorts/` run records render at `GET /run?cohort=<id>`; capture the pipeline, contacts, drafts and spend ledger.
+- **demoUrl:** run `npm run seller` + `npm run checkout` — the buyer page drives the whole loop live.
 
 ## Event extra fields
 
-- **Agent wallet** (`--answer "Agent wallet=<addr>"`): `TODO` — the address the agent sends from. Never a private key.
+- **Agent wallet** (`--answer "Agent wallet=<addr>"`): `0xE4C3986c7CE8eEbAaF20FDd9fc42BAEF5686AE07` — the Altana smart account the agents send from. Never a private key.
 - **Team contacts** (`--answer "Team contacts=..."`): `TODO` — name, email, Telegram, X for each member.
 - **Region** (`--answer "Region=..."`): `TODO`
 - **Payout wallet on Celo** (`--answer "Payout wallet on Celo=<addr>"`): `TODO`
-- **ERC-8004 agent ID** (`--answer "ERC-8004 agent ID=<id>"`): `TODO` — from `.state/agents.json` after `npm run register`.
+- **ERC-8004 agent ID** (`--answer "ERC-8004 agent ID=<id>"`): manager **10316** (mainnet; also enrichment 10317, people_finder 10318, messenger 10319 — see `.state/agents.mainnet.json`).
 - **Attribution tag** (`--answer "Attribution tag=celo_d81fe0631c2d"`): `celo_d81fe0631c2d`
-- **x402 PayTo address** (`--answer "x402 PayTo address=<addr>"`): `TODO` — the seller's `SELLER_PAY_TO`.
+- **x402 PayTo address** (`--answer "x402 PayTo address=<addr>"`): `0xE4C3986c7CE8eEbAaF20FDd9fc42BAEF5686AE07`
 - **Named user** (`--answer "Named user=..."`): `TODO` — who uses it, the job it does, where volume came from.
-- **buy transaction hashes** (`--answer "buy transaction hashes=..."`): `TODO` — x402 buy hashes, comma-separated.
+- **buy transaction hashes** (`--answer "buy transaction hashes=..."`): x402 settlements the crew earned: `0x48b9f6d58f19eeb60d24c1910d51f86a7c67ce6f7f529d354d92a9b370b80228`, `0x38a0aa99d3d3ec4a1bc5d9c90a169893d51fac2fb218930f072d233cc503d167`, `0xfcb7df6b6ba774b5674a73c2c827d8fb74013d51a89264063871927f693efaf7` (Celo mainnet).
 - **Altana Agent Wallets track details** (`--answer "Altana Agent Wallets track details=..."`):
 
   ```
-  Wallet: <Altana wallet address>
-  Session limits: $25/day USDC cap; call allowlist = USDC + Permit2; expiry now+48h.
-  Grant tx: <hash>    Revoke tx: <hash>
-  Every non-x402 spend carries the ERC-8021 tag celo_d81fe0631c2d (the SDK appends
-  it via appCode). x402 spend is evidenced payer-side (settlement tx + Transfer event).
+  Wallet: 0xE4C3986c7CE8eEbAaF20FDd9fc42BAEF5686AE07 (Celo mainnet, non-custodial, owner = the operator)
+  Session limits: $50/day USDC cap; call allowlist = USDC + Permit2; expiry 2026-12-09 06:46 UTC.
+  Grant tx: 0x9129d611f908915cccd23eacb814b45cb5a258af4f262d86629f608464f0f07f
+  Approvals (tagged): 0x9c2419e1…8255, 0xf19c52e7…1f58, 0x992d0293…36da
+  Every spend/registration/approval tx carries the ERC-8021 tag celo_d81fe0631c2d.
+  The grant tx itself is relay-submitted setup the SDK cannot tag; no client money moves in it.
+  x402 spend is evidenced payer-side (settlement tx + Transfer event) — x402 payments carry no tag by design.
+  Revoke: one transaction (`npm run altana:setup -- --revoke`), shown at the end of the demo.
   ```
 - **Agent Vault: Online & Onchain Checkouts track details** (`--answer "Agent Vault: Online & Onchain Checkouts track details=..."`):
 
   ```
   Website used through Agent Vault: https://contactout.com (a regular website with a sign-in; this is the URL submitted for the track)
-  Vaulted login: credentials substituted inside the vault; the crew holds only mock tokens.
+  Vaulted login: the contactout login is saved in the vault (label "contactout"); the crew fills
+    mock tokens and the vault substitutes the real credentials — the crew never sees them.
+    A sign-in recipe for contactout.com was contributed to the open registry (unverified,
+    pending maintainer review); until it clears, the vaulted sign-in runs on the vault's mock
+    driver and every page labels it honestly.
   Data routes: Buy x402 — ploid-linkedin-search (people), contactout work-email (enrich);
     second vendor per step: apify search + batched apify enricher (run only on a miss).
-  Agent-wallet payments (each labelled with its vendor in the run log and evidence row):
-    <hash> (search via ploid), <hash> (enrich via contactout)
-  Spending rule set: <card cap / merchant allowlist / approve-every-purchase>
+  Agent-wallet payments: the paid route calls are real when the live session exists; the
+    per-vendor hashes land in the run log and evidence rows at run time.
+  Spending rule set: the crew's own budget guard (per-job cap, clamped to the Altana
+    session's remaining cap) gates every purchase before it is signed.
   ```
 - **Public X post** (`--answer "Public X post=<url>"`): `TODO` — required for the Agent Vault + Self tracks; tag `@selfxyz` and `@Celo`.
 - **Founder and/or Project Handles on X** (`--answer "...=..."`): `TODO`

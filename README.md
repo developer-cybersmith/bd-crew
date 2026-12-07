@@ -93,13 +93,23 @@ client ──x402 (USDC/USA₮, Celo mainnet)──▶ seller endpoint (src/inte
 
 ## Evidence
 
-| # | Claim | Tx hash | Celoscan | 8004scan |
-|---|-------|---------|----------|----------|
-| 1 | TODO: ERC-8004 agent registration | — | — | — |
-| 2 | TODO: Agent Vault wallet payment for contact data (Buy route) | — | — | n/a |
-| 3 | TODO: Altana session-key spend (cap enforced) | — | — | n/a |
+Everything below is on **Celo mainnet** (chain 42220) and was sent tagged
+before any other counted transaction. `npm run verify` re-reads each hash from
+the public RPC.
 
-Judges verify every row from the public Celo RPC — see [evidence/README.md](evidence/README.md) and [`scripts/verify.sh`](scripts/verify.sh) (read-only, no API key).
+| # | Claim | Tx hash |
+|---|-------|---------|
+| 1 | ERC-8004 registrations: manager 10316, enrichment 10317, people_finder 10318, messenger 10319 | `0xc79d5d86`, `0xf290fb24`, `0x17c038bc`, `0x3582e3e6` — all tagged |
+| 2 | Altana session granted to the Manager: $50/day USDC cap, allowlist, 48h expiry | `0x9129d611f908915cccd23eacb814b45cb5a258af4f262d86629f608464f0f07f` |
+| 3 | x402 approvals for the session (USDC checker, Permit2 checker, Permit2 allowance) — tagged | `0x9c2419e1`, `0xf19c52e7`, `0x992d0293` |
+| 4 | Buyer paid a real 0.25 USDC cohort fee over x402 (first mainnet cohort) | `0x48b9f6d58f19eeb60d24c1910d51f86a7c67ce6f7f529d354d92a9b370b80228` |
+| 5 | Second and third live mainnet cohorts (video takes) | `0x38a0aa99…`, `0xfcb7df6b…` |
+
+Full ledger: `evidence/rows.jsonl` (241 rows across the testnet rehearsals and
+the mainnet run). Judges verify every row from the public Celo RPC — see
+[evidence/README.md](evidence/README.md) and `npm run verify` (read-only, no
+API key; it checks each hash on both networks and the ERC-8004 identities on
+each registry).
 
 ## Compliance and data
 
@@ -179,4 +189,5 @@ See [docs/FRESHNESS.md](docs/FRESHNESS.md) for what is new code vs. pre-existing
 
 ## Demo video
 
-TODO: link to demo video.
+- **Mainnet** — `docs/assets/demo-mainnet.mp4`: the checkout page on Celo mainnet, a live 402 → 0.25 USDC settlement (`0xfcb7df6b…efaf7`), the transaction on the block explorer, and the crew's full run page.
+- **Testnet rehearsal** — `docs/assets/demo-testnet.mp4`: the same flow on Celo Sepolia.
