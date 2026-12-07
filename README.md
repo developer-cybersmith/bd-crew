@@ -18,7 +18,7 @@ It is itself open for business: clients commission a cohort by paying over **x40
   a crew policy refuses to buy until the login has returned a live session handle.
 - **Altana** — the crew's on-chain spending authority: a session-key wallet with an
   on-chain spend cap, a call allowlist and an expiry. The cap is enforced on-chain
-  for every transaction the Altana wallet signs (the x402 inference payments and
+  for every transaction the Altana wallet signs (the x402 payments and
   transfers), and the crew's local budget guard mirrors it. The SDK sets the
   ERC-8021 tag on those transactions.
 
@@ -29,7 +29,7 @@ The crew uses two rails because the two sponsors own two different things:
 | Rail | Who holds it | What it pays for | Why it is load-bearing |
 |---|---|---|---|
 | Agent Vault wallet rail | the vault (crew holds no card, key or funds) | Buy's x402 data routes | with no vault the crew cannot settle the 402, so no data |
-| Altana wallet rail | the session key (on-chain cap) | x402 inference + any transfer | with no session key there is no on-chain spend and no client cap |
+| Altana wallet rail | the session key (on-chain cap) | the on-chain transfers the crew signs | with no session key there is no on-chain spend and no client cap |
 
 The local budget guard that gates the vault spend is **clamped to the Altana
 session's remaining cap** in `managerFromEnv`, so the two rails share one client
@@ -68,7 +68,7 @@ call but Buy lists it as unavailable, so the crew does not depend on it.
 | Agent | Responsibility | Code |
 |---|---|---|
 | Manager | Orchestrator; holds the Altana session key; ERC-8004-registered; applies the ERC-8021 attribution tag. | `src/agents/manager/orchestrator.ts` |
-| Enrichment | ICP-fit scoring; pays per-request over x402 for inference/data. | `src/agents/enrichment/score.ts` |
+| Enrichment | ICP-fit scoring against the deterministic rubric. | `src/agents/enrichment/score.ts` |
 | People finder | Employee enrichment: vaulted login, then a paid search + a per-person enrich over Buy's x402 routes. | `src/agents/people_finder/vault_data.ts` |
 | Messenger | First-touch drafts into a review queue only — never auto-sends. | `src/agents/messenger/draft.ts` |
 
@@ -96,9 +96,8 @@ client ──x402 (USDC/USA₮, Celo mainnet)──▶ seller endpoint (src/inte
 | # | Claim | Tx hash | Celoscan | 8004scan |
 |---|-------|---------|----------|----------|
 | 1 | TODO: ERC-8004 agent registration | — | — | — |
-| 2 | TODO: x402 paid inference call | — | — | n/a |
-| 3 | TODO: Agent Vault wallet payment for contact data (Buy route) | — | — | n/a |
-| 4 | TODO: Altana session-key spend (cap enforced) | — | — | n/a |
+| 2 | TODO: Agent Vault wallet payment for contact data (Buy route) | — | — | n/a |
+| 3 | TODO: Altana session-key spend (cap enforced) | — | — | n/a |
 
 Judges verify every row from the public Celo RPC — see [evidence/README.md](evidence/README.md) and [`scripts/verify.sh`](scripts/verify.sh) (read-only, no API key).
 

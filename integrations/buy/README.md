@@ -4,11 +4,8 @@ Buy (<https://usebuy.ai>, gateway <https://gateway.usebuy.ai>) is a marketplace
 where an agent pays for a service per request with stablecoins on Celo. Every paid
 route answers **HTTP 402**; the caller pays, then the route is served.
 
-The crew uses Buy for two things:
-
-- **Contact data** (`routes.ts`, paid by the Agent Vault agent wallet) — the
-  employee-enrichment path.
-- **Inference** (`client.ts`, paid over x402 from the Altana session).
+The crew uses Buy for its contact data (`routes.ts`, paid by the Agent Vault
+agent wallet) — the employee-enrichment path.
 
 ## The employee-enrichment routes
 
@@ -64,5 +61,5 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST \
 ## Files
 
 - `routes.ts` — route specs, body builders, price tiers, response parsers.
-- `client.ts` — the inference route and the generic route resolvers.
+- `client.ts` — the route resolvers.
 - `src/agents/people_finder/vault_data.ts` — the paid two-step finder.

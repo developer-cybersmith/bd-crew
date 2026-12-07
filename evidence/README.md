@@ -5,7 +5,7 @@ Every claim the submission makes is anchored to a Celo mainnet transaction (or a
 | # | Claim | Tx hash | Celoscan | 8004scan |
 |---|-------|---------|----------|----------|
 | 1 | TODO: ERC-8004 registration of the Manager agent | — | — | — |
-| 2 | TODO: x402 paid inference call (per-request, capped) | — | — | n/a |
+| 2 | TODO: x402 paid data call (per-request, capped) | — | — | n/a |
 | 3 | TODO: Agent Vault vaulted-card purchase of data-tool credit pack | — | — | n/a |
 | 4 | TODO: Agent Vault vaulted login retrieving the API key (artifact: session recording) | — | — | n/a |
 | 5 | TODO: Altana session-key spend with cap/allowlist/expiry enforced | — | — | n/a |

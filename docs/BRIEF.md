@@ -10,9 +10,9 @@ Supersedes v1 scope (withdrawn). RULE: no employer branding anywhere in this ent
 
 ## 1. Use case (v2, locked)
 
-**BD Crew** — an autonomous prospecting crew for hire. Companies commission it to build a verified customer cohort: it researches the open web, buys its own data tooling with a card it never sees, pays for inference and data per-request from an onchain-capped wallet, and delivers review-ready outreach drafts. **It is itself open for business: clients pay per job over x402.**
+**BD Crew** — an autonomous prospecting crew for hire. Companies commission it to build a verified customer cohort: it researches the open web, buys its own data tooling with a card it never sees, pays for data per-request from an onchain-capped wallet, and delivers review-ready outreach drafts. **It is itself open for business: clients pay per job over x402.**
 
-**One-liner for judges:** A multi-agent prospecting crew that earns stablecoins per job over x402, spends them on data and inference inside an onchain-enforced budget (Altana session key), and checks out on regular websites with credentials it never holds (Agent Vault) — demonstrated on a real cohort build for a named operator.
+**One-liner for judges:** A multi-agent prospecting crew that earns stablecoins per job over x402, spends them on data inside an onchain-enforced budget (Altana session key), and checks out on regular websites with credentials it never holds (Agent Vault) — demonstrated on a real cohort build for a named operator.
 
 **Demo scenario:** Ravi (named user, the crew's operator) runs the crew's first engagement:
 > "ICP: voice-AI customer automation. Target buyers: US neobanks and credit-card processors resembling Solid. Budget $25. Deliver a qualified cohort with first-touch drafts."
@@ -20,7 +20,7 @@ Supersedes v1 scope (withdrawn). RULE: no employer branding anywhere in this ent
 **The 6-step run (what the video shows):**
 1. **Client pays the crew over x402** (seller endpoint, USA₮/USDC on Celo mainnet) to commission the cohort build. MANAGER accepts the job + budget.
 2. **MANAGER** operates from an **Altana smart wallet** under a session key Ravi granted: $25 cap, allowlist = x402 facilitator + stablecoin contracts, 48h expiry, one-tx revocation.
-3. **ENRICHMENT** scores neobank/card-processor candidates against the ICP-fit gate (signals: digital-first card product, high support-call exposure, hiring support/collections roles, funding stage) — paying per-request over **x402** for inference/data via the buy marketplace, inside the cap.
+3. **ENRICHMENT** scores neobank/card-processor candidates against the ICP-fit gate (signals: digital-first card product, high support-call exposure, hiring support/collections roles, funding stage) — deterministic rubric, inside the cap.
 4. The crew needs person-level contact data → **MANAGER signs in to the data vendor's regular website through an Agent Vault vaulted login** (mock tokens in; real email/password/TOTP substituted inside the vault). This is the website the entry submits for the Agent Vault track. The login returns a non-secret session handle, and the crew refuses to buy without it.
 5. **PEOPLE FINDER** **buys employee data from Buy's real x402 routes with the Agent Vault agent wallet** (capped, merchant-allowlisted, kill-switchable; the crew holds no funds, card, key or password): a paid people search, then a paid enrich per person. No wallet → the 402 is never settled → no data.
 6. **MESSENGER** drafts personalized first touches into a review queue (nothing auto-sends). Ravi approves; one real outreach goes out (channel TBD — §11). Run closes with receipts: tagged mainnet txs, x402 settlements, checkout receipt, and the two kill moments — Vault kill switch + Altana revocation — on camera.
@@ -71,7 +71,7 @@ Altana track:
 - [ ] All non-x402 spend txs carry the attribution tag
 
 x402 / real use (counts in both tracks):
-- [ ] Paid inference/data calls via buy CLI on Celo mainnet (pattern proven, see repo `docs/reference/x402-buyer-loop.md`)
+- [ ] Paid data calls via the buy CLI on Celo mainnet (pattern proven, see repo `docs/reference/x402-buyer-loop.md`)
 - [ ] Crew's paid cohort endpoint settles a real x402 payment (seller side)
 
 ---
@@ -96,10 +96,9 @@ x402 / real use (counts in both tracks):
 | ERC-8004 registration | PATTERN (mainnet-verified) | 70% | Fresh script; register 4 agents |
 | ERC-8021 attribution tag | PATTERN (mainnet-verified) | 70% | Fresh wiring in new repo |
 | Celo token/facilitator constants | DONE | 100% | In repo `docs/reference/celo-mainnet-notes.md` |
-| ICP-fit scoring rubric | REWRITE | 20% | Old rubric targeted inference buyers; rewrite for neobank/card-processor ICP signals |
-| Cohort state store | SIMPLE | 60% | JSON/SQLite in repo (skip heavy CRM) |
+| ICP-fit scoring rubric | REWRITE | 20% | Old rubric targeted a different ICP; rewrite for neobank/card-processor ICP signals || Cohort state store | SIMPLE | 60% | JSON/SQLite in repo (skip heavy CRM) |
 | People finder (Proxycurl client) | NONE | 10% | Thin REST client; key via vaulted login |
-| Messenger (draft composer) | THIN | 10% | Template + personalization via x402 inference |
+| Messenger (draft composer) | THIN | 10% | Template + personalization from the scored evidence |
 | MANAGER orchestrator | NONE | 0% | Run loop, budget check, dispatch |
 | Agent Vault integration | NONE | 0% | Account + card + 2 logins + MCP wiring |
 | Altana session key | NONE | 0% | Wallet, cap/allowlist/expiry, revocation demo |

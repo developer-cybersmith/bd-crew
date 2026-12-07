@@ -29,7 +29,7 @@ import {
   searchTier,
 } from '../src/integrations/buy/routes.ts';
 import { settlementEntry } from '../src/integrations/x402/seller.ts';
-import { inferenceRoute, dataRoute, isBuyRoute } from '../src/integrations/buy/client.ts';
+import { dataRoute, isBuyRoute } from '../src/integrations/buy/client.ts';
 import { privateKeyToAccount } from 'viem/accounts';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -422,16 +422,13 @@ test('the seller records a settlement with the payer and the PayTo address', () 
 test('buy routes resolve from the Buy variables', () => {
   const prev = { ...process.env };
   try {
-    for (const k of ['BUY_INFERENCE_ROUTE', 'X402_INFERENCE_ENDPOINT', 'AGENT_VAULT_DATA_ROUTE', 'BUY_DATA_ROUTE']) {
+    for (const k of ['AGENT_VAULT_DATA_ROUTE', 'BUY_DATA_ROUTE']) {
       delete process.env[k];
     }
-    assert.equal(inferenceRoute(), undefined);
     assert.equal(dataRoute(), undefined);
-    process.env.BUY_INFERENCE_ROUTE = 'https://gateway.usebuy.ai/v1/infer';
     process.env.BUY_DATA_ROUTE = 'https://gateway.usebuy.ai/v1/people';
-    assert.equal(inferenceRoute(), 'https://gateway.usebuy.ai/v1/infer');
     assert.equal(dataRoute(), 'https://gateway.usebuy.ai/v1/people');
-    assert.equal(isBuyRoute('https://gateway.usebuy.ai/v1/infer'), true);
+    assert.equal(isBuyRoute('https://gateway.usebuy.ai/v1/people'), true);
     assert.equal(isBuyRoute('https://example.com/x'), false);
   } finally {
     process.env = prev;

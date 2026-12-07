@@ -3,12 +3,11 @@
  * 02 — the canonical end-to-end demo: one clean run of the whole product.
  *
  *   npm run demo                 # offline rehearsal (no secrets), narrated
- *   npm run demo -- --limit 4 --inference
+ *   npm run demo -- --limit 4
  *
  * It does, in order, and prints each step with its evidence:
  *   1. a client commissioned a cohort (the ICP)
- *   2. Enrichment scores every candidate against the rubric (and may pay for
- *      inference over x402, from the Altana session)
+ *   2. Enrichment scores every candidate against the rubric
  *   3. the crew signs in to the data vendor through Agent Vault (the vault
  *      substitutes the credentials; the crew holds none) and gets a session handle
  *   4. the crew buys employee data from Buy's real x402 routes with the Agent
@@ -61,7 +60,7 @@ function transcript(report: CohortReport, approvedId: string | undefined, reject
   parts.push(line('Session wallet', `${report.session.address} (${report.session.mode})`));
   parts.push(line('Spend cap', `$${report.session.spendCapUsd} ${report.session.token}, remaining $${report.session.remainingUsd}`));
   parts.push(line('Expires', report.session.expiresAt));
-  parts.push(line('Payer split', 'Agent Vault card rail pays for data; Altana wallet rail signs inference and transfers'));
+  parts.push(line('Payer split', 'Agent Vault card rail pays for data; Altana wallet rail signs the on-chain transfers'));
   if (report.vaultSession) {
     parts.push(line('Agent Vault session', `${report.vaultSession.handle} (login "${report.vaultSession.label}")`));
   }
@@ -126,7 +125,6 @@ async function main(): Promise<void> {
   const options: RunCohortOptions = {
     icp: flagValue('icp') ?? optional('COHORT_ICP') ?? 'voice-AI customer automation -> US neobanks & card processors',
     limit: Number(flagValue('limit') ?? number('COHORT_LIMIT', 8)),
-    ...(process.argv.includes('--inference') ? { useInference: true } : {}),
   };
 
   const manager = await managerFromEnv();

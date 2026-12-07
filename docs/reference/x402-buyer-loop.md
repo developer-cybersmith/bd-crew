@@ -18,10 +18,10 @@ Four steps per paid call:
 
 ```bash
 BUY="${BUY_BIN:-$(npm prefix -g)/bin/buy}"
-ENDPOINT="<buy marketplace service endpoint>"   # e.g. a paid inference API
+ENDPOINT="<buy marketplace service endpoint>"   # a paid data API
 MAX_AMOUNT="0.01"                                # hard per-call spend cap (USDC)
 ACCOUNT="my"                                     # buy CLI account to pay from
-BODY='{"model":"...","messages":[...]}'
+BODY='{"query":"..."}'
 
 "$BUY" --account "$ACCOUNT" quote  -X POST -H 'Content-Type: application/json' --data "$BODY" "$ENDPOINT" || true
 OUT=$("$BUY" --account "$ACCOUNT" --verbose curl --max-amount "$MAX_AMOUNT" \
@@ -33,4 +33,4 @@ grep -o '0x[a-fA-F0-9]\{64\}' err.log | head -1   # settlement tx hash
 
 - Always set `--max-amount`; treat it as the last line of defense even when the quote step passes.
 - Keep stderr — it is where the settlement hash lands.
-- Any paid endpoint behind x402 works with this loop, not just inference.
+- Any paid endpoint behind x402 works with this loop.

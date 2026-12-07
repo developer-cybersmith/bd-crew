@@ -20,7 +20,7 @@ The video must show the flow **and** the two kill moments the tracks reward.
 ## Shot 2 — the crew plans and scores (25s)
 
 - Run `npm run demo -- --limit 4`.
-- Show: candidates scored, qualified list, and (if a `BUY_INFERENCE_ROUTE` is set) the paid inference line.
+- Show: candidates scored and the qualified list.
 
 ## Shot 3 — the Agent Vault (40s) ⭐ kill moment
 

@@ -26,7 +26,7 @@ const ROLES: Role[] = ['manager', 'enrichment', 'people_finder', 'messenger'];
 
 const DESCRIPTION: Record<Role, string> = {
   manager: 'Orchestrator of the BD Crew prospecting engine; holds the Altana session key and pays for the job.',
-  enrichment: 'Scores candidate companies against the ICP and buys inference per request over x402.',
+  enrichment: 'Scores candidate companies against the ICP rubric.',
   people_finder: 'Finds the right contacts via paid, vaulted contact data.',
   messenger: 'Drafts personalized first touches into a human review queue. Never sends.',
 };

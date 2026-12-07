@@ -11,7 +11,7 @@
  *     the 402, so the data is never served.
  *   - Altana session (wallet rail): the on-chain spending authority. The account
  *     contract enforces its cap, allowlist and expiry on every transaction the
- *     Altana wallet signs (the x402 inference payments and any transfer). The
+ *     Altana wallet signs (the x402 data payments and any transfer). The
  *     crew's local budget guard mirrors that cap. Remove the session and the crew
  *     cannot spend on-chain at all, and the client's cap no longer exists.
  *
@@ -40,7 +40,6 @@ import { peopleFinderFromEnv } from '../people_finder/finder.ts';
 import type { Contact, PeopleFinder } from '../people_finder/vendor.ts';
 import { draftFor, pendingDrafts, type Draft } from '../messenger/draft.ts';
 import { scoreCandidate, scoreCompany, type Candidate, type ScoredCompany } from '../enrichment/score.ts';
-import { inferenceRoute } from '../../integrations/buy/client.ts';
 
 export interface RunCohortOptions {
   /** The ICP description, as the client paid for it. */
@@ -50,8 +49,6 @@ export interface RunCohortOptions {
   candidates?: Candidate[];
   /** Roles the people finder should look for. */
   roles?: string[];
-  /** Buy inference over x402 for candidates that pass the rubric. */
-  useInference?: boolean;
 }
 
 export interface CohortReport {
@@ -117,48 +114,11 @@ export class Manager {
 
     const purchases: CohortReport['purchases'] = [];
 
-    // Stage 3: Enrichment scores each candidate against the ICP rubric. A passing
-    // candidate buys a model's read over x402, paid from the session. Inference is
-    // on by default whenever a paid route is configured; the deterministic score is
-    // still the only gate, so a failed paid call never changes the verdict.
+    // Stage 3: Enrichment scores each candidate against the ICP rubric. The
+    // score is fully deterministic.
     const scored: ScoredCompany[] = [];
-    const useInference = options.useInference ?? Boolean(inferenceRoute());
-    if (options.useInference && !inferenceRoute()) {
-      this.log.warn('inference requested but no BUY_INFERENCE_ROUTE or X402_INFERENCE_ENDPOINT is set');
-    }
     for (const candidate of candidates) {
-      let result: ScoredCompany;
-      try {
-        result = await scoreCandidate(candidate, { useInference, session: this.session });
-      } catch (err) {
-        this.log.warn('paid inference failed; the deterministic score stands', {
-          domain: candidate.domain,
-          error: (err as Error).message,
-        });
-        result = scoreCompany(candidate);
-      }
-      scored.push(result);
-      if (result.inference) {
-        const amountUsd = this.inferenceAmount();
-        if (result.inference.txHash || amountUsd > 0) {
-          this.budget.check(amountUsd, `x402 inference for ${result.domain}`);
-          this.budget.commit(amountUsd, `x402 inference for ${result.domain}`, result.inference.txHash);
-          purchases.push({
-            what: `x402 inference — ${result.domain}`,
-            amountUsd,
-            ...(result.inference.txHash ? { txHash: result.inference.txHash } : {}),
-            ...(optional('X402_INFERENCE_ENDPOINT') ? { url: optional('X402_INFERENCE_ENDPOINT') } : {}),
-          });
-        }
-        if (result.inference.txHash) {
-          recordEvidence({
-            claim: `x402 paid inference for ${result.domain}`,
-            kind: 'x402-payment',
-            txHash: result.inference.txHash,
-            note: `paid from ${this.session.mode} wallet ${this.session.address} on Celo ${this.net.name}`,
-          });
-        }
-      }
+      scored.push(scoreCandidate(candidate));
     }
     const qualified = scored.filter((s) => s.pass).sort((a, b) => b.fitScore - a.fitScore);
     this.log.info('scoring done', { scored: scored.length, qualified: qualified.length });
@@ -262,13 +222,6 @@ export class Manager {
       note: `${qualified.length} qualified, ${drafts.length} drafts pending review`,
     });
     return report;
-  }
-
-  /** The price of one inference purchase, as the operator configured it. */
-  private inferenceAmount(): number {
-    const raw = optional('X402_MAX_AMOUNT_PER_PAYMENT') ?? '0.5';
-    const value = Number(raw);
-    return Number.isFinite(value) ? value : 0;
   }
 
   /** The crew's ERC-8004 identities on disk (`.state/agents.json`), for the report. */

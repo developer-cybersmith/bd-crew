@@ -15,7 +15,7 @@ Format: **do X → see Y**. Every on-chain "see" is independently verifiable via
 
 ## 2. Per-request payment over x402
 
-- Do: run the enrichment stage with inference: `npm run cohort -- --inference`.
+- Do: run a paid Buy data route through the vault wallet: `npm run demo -- --limit 4`.
 - See: a USDC/USA₮ `Transfer` from the crew wallet to the endpoint's `payTo`, amount ≤ the per-payment cap (`X402_MAX_AMOUNT_PER_PAYMENT`). When a live Altana session is present the payment is signed by the session key and gated on-chain; otherwise the plain `X402_PAYER_PRIVATE_KEY` payer runs. The settlement tx hash is written to the evidence ledger.
 
 ## 3. Agent Vault login + agent-wallet payment

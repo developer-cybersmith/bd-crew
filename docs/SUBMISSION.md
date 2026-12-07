@@ -18,8 +18,8 @@ Create with `loops project create`, then `loops project update` as assets land.
   and operates from an Altana smart-account wallet under a session key the owner
   granted: an on-chain spend cap, a contract allowlist and an expiry, all
   enforced by the account contract and revocable in one transaction. Enrichment
-  scores candidate companies against the ICP rubric and pays per request over
-  x402 for inference and data, inside that cap. The crew needs person-level
+  scores candidate companies against the ICP rubric, inside that cap. The crew
+  needs person-level
   contact data, so it signs in to the data vendor through an Agent Vault vaulted
   login — the crew fills mock tokens and the vault substitutes the real email,
   password and TOTP, so no real credential ever enters the process — then buys the

@@ -3,10 +3,10 @@
  * 01 — run one prospecting cohort end to end.
  *
  *   npm run cohort
- *   npm run cohort -- --icp "..." --limit 8 --inference
+ *   npm run cohort -- --icp "..." --limit 8
  *
- * Stages: load ICP + candidates -> enrichment scores (may buy inference over x402
- * from the Altana session) -> vaulted login to the data vendor -> buy contact data
+ * Stages: load ICP + candidates -> enrichment scores against the ICP rubric
+ * -> vaulted login to the data vendor -> buy contact data
  * per domain with the Agent Vault agent wallet -> messenger drafts into the review
  * queue. Nothing is sent: drafts wait for a human.
  *
@@ -37,7 +37,6 @@ async function main(): Promise<void> {
   const options: RunCohortOptions = {
     icp: flagValue('icp') ?? optional('COHORT_ICP') ?? 'voice-AI customer automation -> US neobanks & card processors',
     limit: Number(flagValue('limit') ?? number('COHORT_LIMIT', 8)),
-    ...(process.argv.includes('--inference') ? { useInference: true } : {}),
   };
 
   const manager = await managerFromEnv();
