@@ -406,11 +406,11 @@ export function crewPage(view: CrewView, cohorts: string[]): string {
     ${view.vaultSession ? `<div class="kv"><span>Vault session</span><span class="mono">${esc(view.vaultSession)}</span></div>` : ''}
   </section>
 
-  ${section('pipeline', 'The handoff chain', 'four registered agents', `<ol class="crew-steps">${stages}</ol>`)}
   ${section('companies', 'Qualified companies', `${view.scored.filter((s) => s.pass).length} scored`, `<div class="grid">${companies}</div>`)}
   ${section('contacts', 'Contacts', `${view.contacts.length} people`, contactsTable(view))}
   ${section('drafts', 'Drafts awaiting a human', `${view.drafts.length} queued`, `<div class="grid-drafts">${view.drafts.slice(0, 12).map(draftCard).join('')}</div>`)}
   ${section('ledger', 'Spend ledger', `${view.purchases.length} calls`, ledgerTable(view))}
+  ${section('pipeline', 'The handoff chain', 'four registered agents', `<ol class="crew-steps">${stages}</ol>`)}
 
   <p class="note">Read straight from the run's own record: <span class="mono">.state/cohorts/${esc(view.cohortId)}.json</span>. Drafts stay in the review queue; nothing is sent without a human approval.</p>
   <footer>BD Crew · <a class="link" href="/">commission another cohort</a></footer>
