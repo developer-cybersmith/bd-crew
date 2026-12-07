@@ -35,18 +35,22 @@ interface Registry {
   agents: Partial<Record<Role, { agentId: string; txHash: string; registeredAt: string }>>;
 }
 
-function registryPath(): string {
-  return resolve(process.cwd(), '.state/agents.json');
+/**
+ * One registry file per network. A shared file would let a mainnet run silently
+ * reuse the testnet agent IDs — a false "registered" claim on the judged chain.
+ */
+function registryPath(net: Network): string {
+  return resolve(process.cwd(), `.state/agents.${net.name}.json`);
 }
 
-function readRegistry(): Registry {
-  const path = registryPath();
+function readRegistry(net: Network): Registry {
+  const path = registryPath(net);
   if (!existsSync(path)) return { agents: {} };
   return JSON.parse(readFileSync(path, 'utf8')) as Registry;
 }
 
-function writeRegistry(reg: Registry): void {
-  const path = registryPath();
+function writeRegistry(net: Network, reg: Registry): void {
+  const path = registryPath(net);
   mkdirSync(resolve(process.cwd(), '.state'), { recursive: true });
   writeFileSync(path, `${JSON.stringify(reg, null, 2)}\n`, 'utf8');
 }
@@ -97,7 +101,7 @@ async function main(): Promise<void> {
   }
 
   const roles = only ? [only] : ROLES;
-  const registry = readRegistry();
+  const registry = readRegistry(net);
   const payTo = optional('SELLER_PAY_TO');
 
   if (dryRun) {
@@ -121,7 +125,7 @@ async function main(): Promise<void> {
     const result = await registerAgent(net, registrationFile(role, agentAddress(), net));
     const agentId = result.agentId.toString();
     registry.agents[role] = { agentId, txHash: result.hash, registeredAt: new Date().toISOString() };
-    writeRegistry(registry);
+    writeRegistry(net, registry);
 
     const codes = await verifyTag(net, result.hash);
     recordEvidence({
@@ -139,7 +143,7 @@ async function main(): Promise<void> {
     }
   }
 
-  process.stdout.write(`registration complete — ids in .state/agents.json\n`);
+  process.stdout.write(`registration complete — ids in .state/agents.${net.name}.json\n`);
 }
 
 main().catch((err: unknown) => {
