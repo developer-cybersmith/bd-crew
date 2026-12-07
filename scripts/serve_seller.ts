@@ -23,14 +23,22 @@ async function main(): Promise<void> {
 
   const app = buildSellerApp(config, async (job) => {
     log.info('paid job accepted', { jobId: job.jobId, icp: job.icp });
-    const manager = await managerFromEnv();
+    const manager = await managerFromEnv({ budgetFile: `.state/budgets/${job.jobId}.json` });
     const report = await manager.runCohort({ icp: job.icp, limit: job.limit ?? 8 });
+    // The whole report goes back: the checkout page renders each registered
+    // agent's work and the handoffs between them from these fields.
     return {
       cohortId: report.cohortId,
       qualified: report.qualified.length,
       contacts: report.contacts.length,
-      drafts: report.drafts.length,
+      drafts: report.drafts,
       purchases: report.purchases,
+      scored: report.scored,
+      qualifiedCompanies: report.qualified,
+      contactList: report.contacts,
+      vaultSession: report.vaultSession,
+      agents: report.agents,
+      budgetRemainingUsd: report.budgetRemainingUsd,
     };
   });
 

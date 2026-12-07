@@ -13,7 +13,7 @@
  */
 import { ExternalError, PolicyError } from '../../lib/errors.ts';
 import { optional } from '../../lib/env.ts';
-import type { Network } from '../../lib/network.ts';
+import { TOKENS, type Network } from '../../lib/network.ts';
 import { accountFromEnv, accountFromPrivateKey } from '../../lib/wallet.ts';
 
 /**
@@ -29,7 +29,9 @@ function payerAccount() {
 }
 
 const PAYMENT_REQUIRED = 'payment-required';
-const PAYMENT_RESPONSE = 'x-payment-response';
+/** v2 echoes settlement in `PAYMENT-RESPONSE`; the legacy name is `X-PAYMENT-RESPONSE`. */
+const PAYMENT_RESPONSE = 'payment-response';
+const LEGACY_PAYMENT_RESPONSE = 'x-payment-response';
 
 /**
  * A payer that is not a plain key. An Altana session implements this: the SDK
@@ -78,6 +80,8 @@ export interface BuyResult {
   txHash?: string;
   /** The price the server quoted, when it quoted one, so the caller can record the spend. */
   amountUsd?: number;
+  /** A display-size copy of the body, present only when the body is long. */
+  bodyPreview?: string;
 }
 
 function decodeBase64Json(value: string | null): unknown {
@@ -141,17 +145,20 @@ export async function pay(net: Network, options: BuyOptions): Promise<BuyResult>
     throw new ExternalError(`paid request failed: ${(err as Error).message}`, { retryable: true });
   }
 
-  const settlement = decodeBase64Json(response.headers.get(PAYMENT_RESPONSE)) as
-    | { transaction?: string; txHash?: string }
-    | undefined;
-  const body = (await response.text()).slice(0, 8000);
+  const settlement = decodeBase64Json(
+    response.headers.get(PAYMENT_RESPONSE) ?? response.headers.get(LEGACY_PAYMENT_RESPONSE),
+  ) as { transaction?: string; txHash?: string; payer?: string; amount?: string } | undefined;
+  const body = await response.text();
 
   return {
     url: options.url,
     status: response.status,
-    paid: response.headers.has(PAYMENT_RESPONSE),
+    paid: response.headers.has(PAYMENT_RESPONSE) || response.headers.has(LEGACY_PAYMENT_RESPONSE),
     contentType: response.headers.get('content-type'),
+    // The full body: a caller may parse it (the cohort report is large). A
+    // display-size preview goes through `bodyPreview`, never through `body`.
     body,
+    ...(body.length > 8000 ? { bodyPreview: body.slice(0, 8000) } : {}),
     ...(settlement?.transaction ? { txHash: settlement.transaction } : {}),
     ...(settlement?.txHash ? { txHash: settlement.txHash } : {}),
   };
@@ -194,15 +201,44 @@ export async function buy(net: Network, options: BuyOptions): Promise<BuyResult>
   return { ...result, ...(amount !== undefined ? { amountUsd: amount } : {}) };
 }
 
-/** Pull a USD price out of a decoded payment-required payload, if it is there. */
+/** Decimals for a token address the crew knows, so base units convert correctly. */
+function decimalsForAsset(asset: string | undefined): number | undefined {
+  if (!asset) return undefined;
+  const wanted = asset.toLowerCase();
+  for (const tokens of Object.values(TOKENS)) {
+    for (const token of Object.values(tokens)) {
+      if (token.address.toLowerCase() === wanted) return token.decimals;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Pull a USD price out of a decoded payment-required payload, if it is there.
+ *
+ * v2 quotes base units in `amount`; older payloads use `maxAmountRequired`.
+ * Never fall back to `asset` — an address is not a number, and `Number("0x…")`
+ * parses it as a huge hex value.
+ */
 export function extractPriceUsd(requirements: unknown): number | undefined {
-  const req = requirements as { accepts?: Array<{ maxAmountRequired?: string; asset?: string }> } | undefined;
+  const req = requirements as
+    | { accepts?: Array<{ maxAmountRequired?: string; amount?: string; asset?: string; price?: string | number }> }
+    | undefined;
   const first = req?.accepts?.[0];
   if (!first) return undefined;
-  const raw = first.maxAmountRequired ?? first.asset;
-  if (!raw) return undefined;
-  const value = Number(raw);
-  if (!Number.isFinite(value)) return undefined;
-  // The scheme quotes base units; USDC-class assets are 6-decimals.
-  return value / 1e6;
+
+  const raw = first.maxAmountRequired ?? first.amount;
+  if (typeof raw === 'string' && /^\d+$/.test(raw)) {
+    // The scheme quotes base units. USDC-class assets are 6 decimals; a known
+    // asset's own decimals win so an 18-decimal token is never divided by 1e6.
+    const decimals = decimalsForAsset(first.asset) ?? 6;
+    return Number(raw) / 10 ** decimals;
+  }
+
+  if (typeof first.price === 'number' && Number.isFinite(first.price)) return first.price;
+  if (typeof first.price === 'string') {
+    const parsed = Number(first.price.replace(/[^0-9.]/g, ''));
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return undefined;
 }

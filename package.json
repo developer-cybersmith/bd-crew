@@ -17,6 +17,7 @@
     "altana:kill": "tsx scripts/11_kill_switch.ts",
     "assets": "tsx scripts/12_assets.ts",
     "seller": "tsx scripts/serve_seller.ts",
+    "checkout": "tsx scripts/serve_checkout.ts",
     "verify": "tsx scripts/verify.ts",
     "test": "node --import tsx --test tests/*.test.ts"
   },

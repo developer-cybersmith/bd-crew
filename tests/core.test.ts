@@ -130,6 +130,16 @@ test('the 402 challenge price is read in dollars', () => {
   assert.equal(extractPriceUsd({}), undefined);
 });
 
+test('a v2 challenge quoted in `amount` is read, not the asset address', () => {
+  // x402 v2 puts base units in `amount`. Reading `asset` instead parses the
+  // address as hex and yields a ~1e40 dollar price, which the cap then refuses.
+  const v2 = { accepts: [{ amount: '250000', asset: '0x01C5C0122039549AD1493B8220cABEdD739BC44E' }] };
+  assert.equal(extractPriceUsd(v2), 0.25);
+  const unknownToken = { accepts: [{ amount: '1000000000000000000', asset: '0x000000000000000000000000000000000000dEaD' }] };
+  assert.equal(extractPriceUsd(unknownToken), 1000000000000);
+  assert.equal(extractPriceUsd({ accepts: [{ amount: 'n/a', asset: '0x01C5C0122039549AD1493B8220cABEdD739BC44E' }] }), undefined);
+});
+
 test('two contacts at one company get distinct draft ids', () => {
   const company = scoreCompany({
     domain: 'chime.example',

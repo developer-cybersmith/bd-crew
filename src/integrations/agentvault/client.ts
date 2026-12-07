@@ -534,8 +534,23 @@ function mockEnrichedPerson(profile: string): Record<string, string> {
  * The live driver when the vault is configured, the offline mock otherwise.
  * `SELF_AGENT_PAY_API_KEY` is the SDK's own variable, so the SDK reads the other
  * two (`..._PROXY_URL`, `..._API_URL`) itself.
+ *
+ * `AGENT_VAULT_DRIVER=mock|live` overrides the choice explicitly. That matters
+ * for a seller run: the paid endpoint must be provable before the dashboard has
+ * a saved login, and a mock run must be asked for, never guessed.
  */
 export function agentVaultFromEnv(): AgentVault {
+  const driver = optional('AGENT_VAULT_DRIVER')?.toLowerCase();
+  if (driver === 'mock') return new MockAgentVault();
+  if (driver === 'live') {
+    if (!optional('SELF_AGENT_PAY_API_KEY')) {
+      throw new ConfigError('AGENT_VAULT_DRIVER=live needs SELF_AGENT_PAY_API_KEY');
+    }
+    return new SdkAgentVault();
+  }
+  if (driver && driver !== 'auto') {
+    throw new ConfigError(`AGENT_VAULT_DRIVER must be mock, live or auto; got ${JSON.stringify(driver)}`);
+  }
   if (optional('SELF_AGENT_PAY_API_KEY')) return new SdkAgentVault();
   return new MockAgentVault();
 }

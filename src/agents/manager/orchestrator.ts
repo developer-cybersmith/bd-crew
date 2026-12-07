@@ -318,8 +318,14 @@ export class Manager {
   }
 }
 
-/** Build the Manager from the environment. Uses the live session when one is granted. */
-export async function managerFromEnv(): Promise<Manager> {
+/**
+ * Build the Manager from the environment. Uses the live session when one is granted.
+ *
+ * `budgetFile` scopes the client commission. A paid server job passes its own
+ * file so one client's spend can never eat the next client's commission; the
+ * scripts keep the shared `.state/budget.json`.
+ */
+export async function managerFromEnv(options: { budgetFile?: string } = {}): Promise<Manager> {
   const net = resolveNetwork();
   const session = await altanaFromEnv(net);
   // The client's commission mirrors the session's on-chain cap: the local budget
@@ -327,7 +333,7 @@ export async function managerFromEnv(): Promise<Manager> {
   // chain enforces the cap only on Altana-signed transactions; for the vault's
   // off-chain data call this clamp is a local mirror, not on-chain enforcement.)
   const cap = Math.min(number('COHORT_BUDGET_USD', 25), session.status().remainingUsd);
-  return new Manager(session, agentVaultFromEnv(), new Budget(cap), net);
+  return new Manager(session, agentVaultFromEnv(), new Budget(cap, options.budgetFile), net);
 }
 
 export { pendingDrafts };
