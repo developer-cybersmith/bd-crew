@@ -131,7 +131,7 @@ export function checkoutPage(state: CheckoutState): string {
     <span class="badge" id="badge-seller">${state.sellerUp ? 'Seller <b>up</b>' : 'Seller <b>down</b>'}</span>
     <span class="badge ${state.keyPlaceholder ? 'warn' : 'ok'}" id="badge-key">
       ${state.keyPlaceholder ? 'Facilitator key <b>placeholder</b>' : 'Facilitator key <b>set</b>'}</span>
-    <span class="badge">Testnet rehearsal <b>only</b></span>
+    <span class="badge">${state.chainId === 42220 ? 'Mainnet <b>live</b>' : 'Testnet rehearsal <b>only</b>'}</span>
   </div>
 
   <div class="grid">
@@ -178,7 +178,7 @@ export function checkoutPage(state: CheckoutState): string {
       <div class="result" id="result"></div>
       <div class="runlink" id="runlink"><a id="runlink-a" href="#">See the full run — every agent's work, contacts and drafts &rarr;</a></div>
       <p class="note">
-        The payer is a server-side testnet wallet on ${esc(state.network)}. It signs off-chain and needs no gas;
+        The payer is a server-side wallet on ${esc(state.network)}. It signs off-chain and needs no gas;
         the x402 facilitator submits the transfer. This page is a demo surface — it never invents a hash.
       </p>
     </section>
