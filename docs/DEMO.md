@@ -21,7 +21,7 @@ Format: **do X → see Y**. Every on-chain "see" is independently verifiable via
 ## 3. Agent Vault login + agent-wallet payment
 
 - Do: `npm run cohort` with `SELF_AGENT_PAY_API_KEY` set (the vault SDK is installed per your dashboard's "Set up your agent" step).
-- See: the vault's proxy browser signs in to the data vendor's dashboard — the crew fills mock tokens (`av_login_…`), the vault substitutes the real email/password/TOTP, so no credential enters this process. Then the crew buys employee data from Buy's real x402 routes: a paid people search (`ploid-linkedin-search`), then a paid enrich per person (`contactout-v1-linkedin-enrich-work-email`). Each call is a 402 the vault agent wallet (`av_wallet_<id>`) settles, subject to the account's spending rules. With no API key the offline mock runs, answers the same route shapes, and no browser opens.
+- See: the vault's proxy browser signs in to the vendor's regular website (default `contactout.com`) — the crew fills mock tokens (`av_login_…`), the vault substitutes the real email/password/TOTP, so no credential enters this process. Then the crew buys employee data from Buy's real x402 routes: a paid people search (`ploid-linkedin-search`), then a paid enrich per person (`contactout-v1-linkedin-enrich-work-email`). Each call is a 402 the vault agent wallet (`av_wallet_<id>`) settles, subject to the account's spending rules. With no API key the offline mock runs, answers the same route shapes, and no browser opens.
 
 ## 4. Altana session-key guardrails
 

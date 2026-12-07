@@ -11,12 +11,13 @@ does the person-level contact data come from, and on what basis?
   **ContactOut** or **Clay** (person enrichment) — each of which is a paid HTTP
   402 that the Agent Vault agent wallet settles. A second vendor route per step
   (**Apify**) runs only on a miss, and **Hunter.io** is the direct-key fallback.
-- The crew **never scrapes**. It holds no browser that reads a page, and there is
-  no bulk harvesting path anywhere in the code. Every record comes from a vendor
-  that licenses the data and answers a paid API call. Ploid, ContactOut and Clay
-  derive their records from LinkedIn profile data they collect and licence under
-  their own terms; the crew is a **downstream recipient** of what those vendors
-  already hold — it does not fetch, parse or store a LinkedIn page itself.
+- The **crew itself does not scrape.** It runs no crawler, holds no browser that
+  reads a page, and parses no HTML. Every record comes from a vendor's paid API.
+  Some of those vendors are data-automation platforms (for example **Apify**) that
+  collect web data and sell access under their own terms. The crew is a
+  **downstream buyer of a licensed service**, not the collector: it never fetches,
+  parses or stores a LinkedIn page itself. Before a live run the operator confirms
+  each vendor's terms permit automated API access (see *Vendor terms*).
 - It **never sends** outreach. Drafts land in a human review queue; a person sends.
 
 ## The vendors, named

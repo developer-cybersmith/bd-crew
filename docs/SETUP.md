@@ -124,10 +124,11 @@ password.
    - a merchant allowlist that includes the data vendor's paid gateway (for
      example `usebuy.ai`), and
    - "approve every purchase" ON if you want a kill moment to show.
-3. Add a **login** for the data vendor's dashboard, so the agent can sign in
-   without the credentials. Point `DATA_VENDOR_SITE_URL` at that dashboard and set
-   `DATA_VENDOR_LOGIN_ID` to the login's label. The paid data itself comes from
-   Buy's routes (Step 3b); this login is the vaulted sign-in the crew requires
+3. Add a **login** for the vendor's regular website (for example contactout.com),
+   so the agent can sign in without the credentials. Point `DATA_VENDOR_SITE_URL` at
+   that site and set `DATA_VENDOR_LOGIN_ID` to the login's label. This is the
+   website the entry submits for the Agent Vault track. The paid data itself comes
+   from Buy's routes (Step 3b); this login is the vaulted sign-in the crew requires
    before it buys. (Proxycurl shut down in July 2025 — use a current vendor.)
 4. Open **"Set up your agent"** and copy the three variables it gives you:
 

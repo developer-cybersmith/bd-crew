@@ -34,7 +34,7 @@ Supersedes v1 scope (withdrawn). RULE: no employer branding anywhere in this ent
 ## 2. Track mapping + judging weights
 
 **Agent Vault track** (integration 30% · innovation 30% · named user + real job 25% · real use 15%):
-- Integration depth = two Vault primitives chained (vaulted login to a regular website → agent-wallet payment of Buy's real x402 data routes) + x402 onchain payment alongside (track requirement). Load-bearing: the crew holds no funds, card or key, so it cannot settle a 402 without the vault; and it refuses to buy without the login.
+- Integration depth = two Vault primitives chained (vaulted login to a regular website → agent-wallet payment of Buy's real x402 data routes) + x402 onchain payment alongside (track requirement). Load-bearing for payment: the crew holds no funds, card or key, so it cannot settle a 402 without the vault. On top of that, a crew policy buys nothing until the login returns a live session handle.
 - Innovation = the purchase fills the engine's own documented gap (contact data), not a toy checkout.
 - Named user = Ravi, real job = a real cohort delivered.
 
