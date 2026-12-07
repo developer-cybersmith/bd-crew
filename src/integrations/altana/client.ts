@@ -209,33 +209,31 @@ export async function approveForX402(
   session: Session,
   token: TokenInfo,
 ): Promise<{ checker: Hex[] }> {
-  const { PERMIT2_ADDRESS } = await sdk();
+  const { PERMIT2_ADDRESS, buildSetCheckerApprovalCall, buildApproveTokenForPermit2Call } = await sdk();
   const hashes: Hex[] = [];
+
+  /** One admin-signed intent per approval, through execute: the execute path
+   *  carries the ERC-8021 attribution tag; the SDK's dedicated approve methods
+   *  do not. The tag bytes change nothing about the call itself. */
+  const runTagged = async (call: { to: Address; value: bigint; data: Hex }): Promise<void> => {
+    const result = await client.execute({
+      wallet,
+      signer: adminSigner,
+      calls: [call],
+      chainId: net.chainId,
+    });
+    if (result.transactionHash) hashes.push(result.transactionHash);
+    if (result.status === 'FAILED') {
+      throw new ExternalError(`approval intent failed: ${result.callsId}`);
+    }
+  };
+
   // eip3009 rail: the token contract itself verifies the authorization.
-  const tokenChecker = await client.approveSignatureChecker({
-    wallet,
-    signer: adminSigner,
-    session,
-    checker: token.address,
-    chainId: net.chainId,
-  });
-  if (tokenChecker.transactionHash) hashes.push(tokenChecker.transactionHash);
+  await runTagged(buildSetCheckerApprovalCall({ wallet: wallet.address, session, checker: token.address, isApproved: true }));
   // permit2 rail: Permit2 verifies, and moves the token with an allowance.
-  const permit2Checker = await client.approveSignatureChecker({
-    wallet,
-    signer: adminSigner,
-    session,
-    checker: PERMIT2_ADDRESS,
-    chainId: net.chainId,
-  });
-  if (permit2Checker.transactionHash) hashes.push(permit2Checker.transactionHash);
-  const allowance = await client.approveTokenForPermit2({
-    wallet,
-    signer: adminSigner,
-    token: token.address,
-    chainId: net.chainId,
-  });
-  if (allowance.transactionHash) hashes.push(allowance.transactionHash);
+  await runTagged(buildSetCheckerApprovalCall({ wallet: wallet.address, session, checker: PERMIT2_ADDRESS, isApproved: true }));
+  // one-time: let Permit2 move the token for this wallet.
+  await runTagged(buildApproveTokenForPermit2Call(token.address));
   return { checker: hashes };
 }
 
