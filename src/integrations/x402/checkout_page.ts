@@ -224,6 +224,11 @@ function escHtml(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+/** The report may carry a count or the full array; show a count either way. */
+function count(v) {
+  return Array.isArray(v) ? v.length : (v ?? '—');
+}
+
 payBtn.addEventListener('click', async () => {
   resetSteps();
   payBtn.disabled = true;
@@ -273,9 +278,9 @@ payBtn.addEventListener('click', async () => {
       '</span></div>' +
       '<div class="kv"><span>Paid</span><span class="mono">' + (data.priceUsd ?? '?') + ' ${esc(state.asset)}</span></div>' +
       '<div class="kv"><span>Cohort</span><span class="mono">' + (r.cohortId ?? '—') + '</span></div>' +
-      '<div class="kv"><span>Qualified</span><span class="mono">' + (r.qualified ?? '—') + '</span></div>' +
-      '<div class="kv"><span>Contacts</span><span class="mono">' + (r.contacts ?? '—') + '</span></div>' +
-      '<div class="kv"><span>Drafts</span><span class="mono">' + (r.drafts ?? '—') + '</span></div>';
+      '<div class="kv"><span>Qualified</span><span class="mono">' + escHtml(count(r.qualified)) + '</span></div>' +
+      '<div class="kv"><span>Contacts</span><span class="mono">' + escHtml(count(r.contacts)) + '</span></div>' +
+      '<div class="kv"><span>Drafts</span><span class="mono">' + escHtml(count(r.drafts)) + '</span></div>';
   } catch (e) {
     showError(e.message || String(e));
     const running = steps.find((l) => l.dataset.state === 'run');
