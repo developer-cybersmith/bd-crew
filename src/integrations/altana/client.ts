@@ -107,6 +107,32 @@ export async function sessionSigner(): Promise<Signer> {
 }
 
 /**
+ * Re-provision the smart account on one chain: hand the relay a fresh EIP-7702
+ * authorization over the current on-chain nonce.
+ *
+ * The relay stores the counterfactual account's auth item at wallet-creation
+ * time and reuses it on the first intent. When the owner EOA's nonce has moved
+ * on since — any transaction between creation and the first intent does that —
+ * the relay refuses with "Invalid auth item nonce, expected N, got 0".
+ * Re-provisioning is idempotent and fixes the stored item. The provision
+ * helpers are internal to the SDK, hence the deep import.
+ */
+export async function reprovisionWallet(net: Network): Promise<void> {
+  const mod = await sdk();
+  const sdkNet = net.isMainnet ? mod.CELO : mod.CELO_SEPOLIA;
+  // The SDK's package exports block the deep path, so the file is imported by
+  // its resolved node_modules location instead.
+  const relayUrl = new URL(
+    '../../../node_modules/@altananetwork/sdk/dist/internal/relay.js',
+    import.meta.url,
+  ).href;
+  const relay = await import(relayUrl);
+  const relayClient = relay.buildRelayClient(sdkNet);
+  const plan = relay.planAccountProvisioning(await ownerSigner());
+  await relay.provisionAccount(relayClient, plan);
+}
+
+/**
  * Create the Manager's smart account once, or reuse the address already on disk.
  * A wallet is an address, not a key: the owner signer stays in the environment.
  */

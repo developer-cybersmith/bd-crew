@@ -29,6 +29,7 @@ import {
   grantManagerSession,
   loadLiveSession,
   ownerSigner,
+  reprovisionWallet,
   saveSession,
   sessionFilePath,
   sessionSigner,
@@ -121,6 +122,13 @@ async function main(): Promise<void> {
 
   const { address, created } = await createOrLoadWallet(client);
   log.info(created ? 'wallet created' : 'wallet reused', { address, explorer: explorerAddress(net, address) });
+
+  // The relay keeps the counterfactual auth item from wallet-creation time; if
+  // the owner EOA's nonce has moved on since, the grant dies on
+  // "Invalid auth item nonce". A fresh provisioning re-signs against the
+  // current nonce. Idempotent, and it costs nothing on its own.
+  await reprovisionWallet(net);
+  log.info('account re-provisioned', { address });
 
   const grant = await grantManagerSession(client, net, { address }, admin, sessionKey, {
     token,
